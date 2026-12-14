@@ -3222,22 +3222,28 @@
     // CONFIGURACIÓN
     // ========================================
     const SHEETS_CONFIG = {
-      'marzo-2026': { label: 'Marzo 2026', month: 2, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=443976092&single=true&output=csv' },
-      'abril-2026': { label: 'Abril 2026', month: 3, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=72877865&single=true&output=csv' },
-      'mayo-2026': { label: 'Mayo 2026', month: 4, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=2102285288&single=true&output=csv' },
-      'junio-2026': { label: 'Junio 2026', month: 5, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1122972528&single=true&output=csv' },
-      'julio-2026': { label: 'Julio 2026', month: 6, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=777653076&single=true&output=csv' },
-      'agosto-2026': { label: 'Agosto 2026', month: 7, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=317038201&single=true&output=csv' },
+      'marzo-2026': {label: 'Marzo 2026', month: 2, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=443976092&single=true&output=csv'},
+      'abril-2026': {label: 'Abril 2026', month: 3, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=72877865&single=true&output=csv'},
+      'mayo-2026': {label: 'Mayo 2026', month: 4, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=2102285288&single=true&output=csv'},
+      'junio-2026': {label: 'Junio 2026', month: 5, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1122972528&single=true&output=csv'},
+      'julio-2026': {label: 'Julio 2026', month: 6, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=777653076&single=true&output=csv'},
+      'agosto-2026': {label: 'Agosto 2026', month: 7, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=317038201&single=true&output=csv'},
 
 
       // 🆕 NUEVOS MESES - Reemplaza las URLs con las de tus hojas de cálculo
-      'septiembre-2026': { label: 'Septiembre 2026', month: 8, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1423292498&single=true&output=csv' },
-      'octubre-2026': { label: 'Octubre 2026', month: 9, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=145828546&single=true&output=csv' },
-      'noviembre-2026': { label: 'Noviembre 2026', month: 10, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1146968063&single=true&output=csv' },
-      'diciembre-2026': { label: 'Diciembre 2026', month: 11, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1380617218&single=true&output=csv' },
+      'septiembre-2026': {label: 'Septiembre 2026', month: 8, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1423292498&single=true&output=csv'},
+      'octubre-2026': {label: 'Octubre 2026', month: 9, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=145828546&single=true&output=csv'},
+      'noviembre-2026': {label: 'Noviembre 2026', month: 10, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1146968063&single=true&output=csv'},
+      'diciembre-2026': {label: 'Diciembre 2026', month: 11, year: 2026, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1380617218&single=true&output=csv'},
 
       // 🆕 NUEVO: Enero 2027
-      'enero-2027': { label: 'Enero 2027', month: 0, year: 2027, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1304282874&single=true&output=csv' }
+      'enero-2027': {label: 'Enero 2027', month: 0, year: 2027, csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=1304282874&single=true&output=csv'},
+      'febrero-2027': {
+        label: 'Febrero 2027',
+        month: 1,  // ⚠️ IMPORTANTE: Los meses van de 0 a 11 (0=enero, 1=febrero, etc.)
+        year: 2027,
+        csvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRO1ZbRTL-GFvFj-WXVY8kWq7vbuNJEv4gIC-7yKUHKsO6xi_ji8hACA3F1kxBSeKKBzxhbRwX3TMYK/pub?gid=680665184&single=true&output=csv'
+      },
 
     };
 
@@ -3310,7 +3316,7 @@
       const monthsByYear = {};
       Object.entries(SHEETS_CONFIG).forEach(([key, config]) => {
         if (!monthsByYear[config.year]) monthsByYear[config.year] = [];
-        monthsByYear[config.year].push({ key, config });
+        monthsByYear[config.year].push({key, config});
       });
 
       // Ordenar meses dentro de cada año
@@ -3374,7 +3380,7 @@
       const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
         'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
-      grid.innerHTML = months.map(({ key, config }) => {
+      grid.innerHTML = months.map(({key, config}) => {
         const isActive = key === currentMonth;
         const isCurrentMonth = config.year === currentYear && config.month === currentMonthNum;
         const shortName = monthNames[config.month];
@@ -3403,7 +3409,7 @@
       const monthsByYear = {};
       Object.entries(SHEETS_CONFIG).forEach(([key, config]) => {
         if (!monthsByYear[config.year]) monthsByYear[config.year] = [];
-        monthsByYear[config.year].push({ key, config });
+        monthsByYear[config.year].push({key, config});
       });
 
       const now = new Date();
@@ -3624,7 +3630,7 @@
       let current = '', inQuotes = false;
       for (let char of line) {
         if (char === '"') inQuotes = !inQuotes;
-        else if (char === ',' && !inQuotes) { row.push(current.trim()); current = ''; }
+        else if (char === ',' && !inQuotes) {row.push(current.trim()); current = '';}
         else current += char;
       }
       row.push(current.trim());
@@ -3643,7 +3649,7 @@
 
     function parseEventDateObject(fechaStr, horaStr) {
       if (!fechaStr || !horaStr) return null;
-      const meses = { 'enero': 0, 'febrero': 1, 'marzo': 2, 'abril': 3, 'mayo': 4, 'junio': 5, 'julio': 6, 'agosto': 7, 'septiembre': 8, 'octubre': 9, 'noviembre': 10, 'diciembre': 11 };
+      const meses = {'enero': 0, 'febrero': 1, 'marzo': 2, 'abril': 3, 'mayo': 4, 'junio': 5, 'julio': 6, 'agosto': 7, 'septiembre': 8, 'octubre': 9, 'noviembre': 10, 'diciembre': 11};
       const parts = fechaStr.toLowerCase().split(' ');
       if (parts.length < 3) return null;
       const dia = parseInt(parts[0]), mes = meses[parts[2]?.replace('de', '')];
@@ -3679,18 +3685,18 @@
     }
 
     function parseEventMonth(fechaStr) {
-      const meses = { 'enero': 0, 'febrero': 1, 'marzo': 2, 'abril': 3, 'mayo': 4, 'junio': 5, 'julio': 6, 'agosto': 7, 'septiembre': 8, 'octubre': 9, 'noviembre': 10, 'diciembre': 11 };
+      const meses = {'enero': 0, 'febrero': 1, 'marzo': 2, 'abril': 3, 'mayo': 4, 'junio': 5, 'julio': 6, 'agosto': 7, 'septiembre': 8, 'octubre': 9, 'noviembre': 10, 'diciembre': 11};
       const parts = fechaStr?.toLowerCase().split(' ') || [];
       return meses[parts[2]?.replace('de', '')] ?? -1;
     }
 
-    function getMonthName(n) { return ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][n] || ''; }
-    function getShortDayName(d) { return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()]; }
-    function getShortMonthName(d) { return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()]; }
+    function getMonthName(n) {return ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][n] || '';}
+    function getShortDayName(d) {return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()];}
+    function getShortMonthName(d) {return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()];}
 
-    function isPastMonth(key) { const c = SHEETS_CONFIG[key], n = new Date(); return c.year < n.getFullYear() || (c.year === n.getFullYear() && c.month < n.getMonth()); }
-    function isCurrentMonth(key) { const c = SHEETS_CONFIG[key], n = new Date(); return c.year === n.getFullYear() && c.month === n.getMonth(); }
-    function isFutureMonth(key) { const c = SHEETS_CONFIG[key], n = new Date(); return c.year > n.getFullYear() || (c.year === n.getFullYear() && c.month > n.getMonth()); }
+    function isPastMonth(key) {const c = SHEETS_CONFIG[key], n = new Date(); return c.year < n.getFullYear() || (c.year === n.getFullYear() && c.month < n.getMonth());}
+    function isCurrentMonth(key) {const c = SHEETS_CONFIG[key], n = new Date(); return c.year === n.getFullYear() && c.month === n.getMonth();}
+    function isFutureMonth(key) {const c = SHEETS_CONFIG[key], n = new Date(); return c.year > n.getFullYear() || (c.year === n.getFullYear() && c.month > n.getMonth());}
 
     function getPersonBadgeClassCached(person) {
       if (!person) return 'badge-default';
@@ -3701,7 +3707,7 @@
       return result;
     }
     function getPersonBadgeClass(p) {
-      const m = { 'tatan': 'badge-tatan', 'cacho': 'badge-cacho', 'andrés': 'badge-andres', 'andres': 'badge-andres', 'alqui': 'badge-alqui', 'alquibar': 'badge-alqui', 'maria': 'badge-maria', 'maría': 'badge-maria', 'carlos': 'badge-carlos', 'luis': 'badge-luis', 'ana': 'badge-ana', 'pedro': 'badge-pedro', 'sofia': 'badge-sofia', 'sofía': 'badge-sofia', 'diego': 'badge-diego', 'laura': 'badge-laura', 'miguel': 'badge-miguel', 'carmen': 'badge-carmen', 'javier': 'badge-javier', 'valentina': 'badge-valentina', 'ricardo': 'badge-ricardo', 'gabriela': 'badge-gabriela', 'fernando': 'badge-fernando', 'patricia': 'badge-patricia' };
+      const m = {'tatan': 'badge-tatan', 'cacho': 'badge-cacho', 'andrés': 'badge-andres', 'andres': 'badge-andres', 'alqui': 'badge-alqui', 'alquibar': 'badge-alqui', 'maria': 'badge-maria', 'maría': 'badge-maria', 'carlos': 'badge-carlos', 'luis': 'badge-luis', 'ana': 'badge-ana', 'pedro': 'badge-pedro', 'sofia': 'badge-sofia', 'sofía': 'badge-sofia', 'diego': 'badge-diego', 'laura': 'badge-laura', 'miguel': 'badge-miguel', 'carmen': 'badge-carmen', 'javier': 'badge-javier', 'valentina': 'badge-valentina', 'ricardo': 'badge-ricardo', 'gabriela': 'badge-gabriela', 'fernando': 'badge-fernando', 'patricia': 'badge-patricia'};
       return m[p] || 'badge-default';
     }
     function getPersonIconCached(p) {
@@ -3738,7 +3744,7 @@
     function renderDateRange() {
       const c = SHEETS_CONFIG[currentMonth];
       const f = new Date(c.year, c.month, 1), l = new Date(c.year, c.month + 1, 0);
-      const o = { day: 'numeric', month: 'long', year: 'numeric' };
+      const o = {day: 'numeric', month: 'long', year: 'numeric'};
       document.getElementById('dateRange').textContent = `${f.toLocaleDateString('es-CO', o)} al ${l.toLocaleDateString('es-CO', o)}`;
     }
 
@@ -3763,7 +3769,7 @@
       const byDate = {};
       for (const e of future) {
         const dk = `${e._dateObj.getFullYear()}-${String(e._dateObj.getMonth() + 1).padStart(2, '0')}-${String(e._dateObj.getDate()).padStart(2, '0')}`;
-        if (!byDate[dk]) byDate[dk] = { displayDate: e.fecha, events: [], dateObj: e._dateObj };
+        if (!byDate[dk]) byDate[dk] = {displayDate: e.fecha, events: [], dateObj: e._dateObj};
         byDate[dk].events.push(e);
       }
       const dates = Object.keys(byDate).sort().slice(0, 3);
@@ -3777,7 +3783,7 @@
         const g = byDate[dk], isToday = g.dateObj.toDateString() === now.toDateString();
         const dow = g.dateObj.getDay();
         const cls = isToday ? 'today' : dow === 6 ? 'saturday' : dow === 5 ? 'friday' : '';
-        const dn = g.dateObj.toLocaleDateString('es-CO', { weekday: 'long' }), dd = g.dateObj.getDate(), mn = g.dateObj.toLocaleDateString('es-CO', { month: 'long' });
+        const dn = g.dateObj.toLocaleDateString('es-CO', {weekday: 'long'}), dd = g.dateObj.getDate(), mn = g.dateObj.toLocaleDateString('es-CO', {month: 'long'});
         html += `<div class="upcoming-card ${cls}"><div class="upcoming-card-header"><span>📅 ${dn.charAt(0).toUpperCase() + dn.slice(1)} ${dd} de ${mn}</span><span>${g.events.length} evento${g.events.length > 1 ? 's' : ''}</span></div><div class="upcoming-card-body">` +
           g.events.map(ev => {
             const avisoBadge = ev._hasAviso ? `<span class="badge-aviso" title="${escapeHtml(ev.avisos)}">⚠️ Aviso</span>` : '';
@@ -3815,7 +3821,7 @@
       const porPersona = {};
       past.forEach(e => {
         const p = e.encargado || 'Sin asignar';
-        if (!porPersona[p]) porPersona[p] = { count: 0, pago: 0 };
+        if (!porPersona[p]) porPersona[p] = {count: 0, pago: 0};
         porPersona[p].count++;
         porPersona[p].pago += parseFloat(e.pago) || 0;
       });
@@ -3890,7 +3896,7 @@
         return;
       }
       const future = filteredEvents.filter(e => !e._isPast);
-      if (!future.length) { tbody.innerHTML = '<tr><td colspan="11" class="no-results">✨ No hay eventos futuros</td></tr>'; return; }
+      if (!future.length) {tbody.innerHTML = '<tr><td colspan="11" class="no-results">✨ No hay eventos futuros</td></tr>'; return;}
       const sorted = [...future].sort((a, b) => a._dateObj - b._dateObj);
       tbody.innerHTML = sorted.map(e => {
         const avisoCell = e._hasAviso
@@ -3912,7 +3918,7 @@
     function renderMonthResume() {
       const container = document.getElementById('monthResumeContainer'), c = SHEETS_CONFIG[currentMonth];
       const past = allEvents.filter(e => e._isPast && e._dateObj && e._dateObj.getMonth() === c.month && e._dateObj.getFullYear() === c.year);
-      if (!past.length) { container.innerHTML = ''; return; }
+      if (!past.length) {container.innerHTML = ''; return;}
       const tTrans = past.reduce((s, e) => s + (parseFloat(e.transPago) || 0), 0), tGan = past.reduce((s, e) => s + (parseFloat(e.pago) || 0), 0);
       const uniq = new Set(past.map(e => e.encargado).filter(Boolean)).size;
       container.innerHTML = `<div class="month-resume"><div class="month-resume-header">📊 Resumen de ${getMonthName(c.month)} ${c.year}</div><div class="resume-cards">` +
@@ -4000,19 +4006,19 @@
         return;
       }
       const future = filteredEvents.filter(e => !e._isPast);
-      if (!future.length) { container.innerHTML = '<div class="no-results">No hay eventos futuros</div>'; return; }
+      if (!future.length) {container.innerHTML = '<div class="no-results">No hay eventos futuros</div>'; return;}
       const sorted = [...future].sort((a, b) => a._dateObj - b._dateObj);
       const byDate = {};
       for (const e of sorted) {
         const dk = `${e._dateObj.getFullYear()}-${String(e._dateObj.getMonth() + 1).padStart(2, '0')}-${String(e._dateObj.getDate()).padStart(2, '0')}`;
-        if (!byDate[dk]) byDate[dk] = { displayDate: e.fecha, dayName: e.dia, events: [], dateObj: e._dateObj };
+        if (!byDate[dk]) byDate[dk] = {displayDate: e.fecha, dayName: e.dia, events: [], dateObj: e._dateObj};
         byDate[dk].events.push(e);
       }
       let html = '';
       Object.keys(byDate).sort().forEach(dk => {
         const g = byDate[dk];
-        const dayName = g.dayName || g.dateObj.toLocaleDateString('es-CO', { weekday: 'long' });
-        const dayNum = g.dateObj.getDate(), monthName = g.dateObj.toLocaleDateString('es-CO', { month: 'long' });
+        const dayName = g.dayName || g.dateObj.toLocaleDateString('es-CO', {weekday: 'long'});
+        const dayNum = g.dateObj.getDate(), monthName = g.dateObj.toLocaleDateString('es-CO', {month: 'long'});
         const eventCount = g.events.length;
         html += `<div class="weekly-section"><div class="weekly-header"><span class="calendar-icon">📅</span>${dayName.charAt(0).toUpperCase() + dayName.slice(1)}, ${dayNum} de ${monthName} (${eventCount} evento${eventCount > 1 ? 's' : ''})</div>`;
         g.events.forEach(e => {
@@ -4058,7 +4064,7 @@
       const eventosParaAnalisis = isFutureOnly ? future : past;
       eventosParaAnalisis.forEach(e => {
         const p = e.encargado || 'Sin asignar';
-        if (!porPersona[p]) porPersona[p] = { count: 0, pago: 0, transporte: 0 };
+        if (!porPersona[p]) porPersona[p] = {count: 0, pago: 0, transporte: 0};
         porPersona[p].count++;
         porPersona[p].pago += parseFloat(e.pago) || 0;
         porPersona[p].transporte += parseFloat(e.transPago) || 0;
@@ -4067,7 +4073,7 @@
       // --- POR DÍA DE SEMANA (adaptativo) ---
       const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
       const porDia = new Array(7).fill(0);
-      eventosParaAnalisis.forEach(e => { if (e._dateObj) porDia[e._dateObj.getDay()]++; });
+      eventosParaAnalisis.forEach(e => {if (e._dateObj) porDia[e._dateObj.getDay()]++;});
       const maxDia = Math.max(...porDia, 1);
 
       // --- KPIs ---
@@ -4293,9 +4299,9 @@
       const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
       let html = '';
-      dayNames.forEach(name => { html += `<div class="calendar-weekday">${name}</div>`; });
+      dayNames.forEach(name => {html += `<div class="calendar-weekday">${name}</div>`;});
 
-      for (let i = 0; i < firstDay; i++) { html += `<div class="calendar-day empty"></div>`; }
+      for (let i = 0; i < firstDay; i++) {html += `<div class="calendar-day empty"></div>`;}
 
       for (let day = 1; day <= daysInMonth; day++) {
         const dayEvents = eventsByDay[day] || [];
@@ -4351,8 +4357,8 @@
 
       // Cambiar el título del modal
       const dateObj = new Date(config.year, config.month, day);
-      const dayName = dateObj.toLocaleDateString('es-CO', { weekday: 'long' });
-      const monthName = dateObj.toLocaleDateString('es-CO', { month: 'long' });
+      const dayName = dateObj.toLocaleDateString('es-CO', {weekday: 'long'});
+      const monthName = dateObj.toLocaleDateString('es-CO', {month: 'long'});
 
       modalHeader.innerHTML = `📅 ${dayName.charAt(0).toUpperCase() + dayName.slice(1)} ${day} de ${monthName}`;
 
@@ -4473,8 +4479,8 @@
       }
 
       // Calcular ganancias por semana
-      const gananciasPorSemana = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-      const eventosPorSemana = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      const gananciasPorSemana = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+      const eventosPorSemana = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
 
       pastEvents.forEach(e => {
         if (e._dateObj) {
@@ -4580,7 +4586,7 @@
       }
 
       panel.classList.add('active');
-      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
     };
 
     function closeDayPanel() {
@@ -4605,8 +4611,8 @@
         targetMonth = config.month + direction;
         targetYear = config.year;
       }
-      if (targetMonth < 0) { targetMonth = 11; targetYear--; }
-      if (targetMonth > 11) { targetMonth = 0; targetYear++; }
+      if (targetMonth < 0) {targetMonth = 11; targetYear--;}
+      if (targetMonth > 11) {targetMonth = 0; targetYear++;}
       const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
       const targetKey = `${monthNames[targetMonth]}-${targetYear}`.toLowerCase();
       if (SHEETS_CONFIG[targetKey]) {
@@ -4708,12 +4714,12 @@
 
       const modal = document.getElementById('eventModal'), closeBtn = document.getElementById('modalClose');
       closeBtn?.addEventListener('click', closeModal);
-      modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+      modal?.addEventListener('click', (e) => {if (e.target === modal) closeModal();});
+      document.addEventListener('keydown', (e) => {if (e.key === 'Escape') closeModal();});
       modal?.addEventListener('touchmove', (e) => {
         if (e.target.closest('.modal-body')) e.stopPropagation();
         else e.preventDefault();
-      }, { passive: false });
+      }, {passive: false});
 
       document.getElementById('closeDayPanel')?.addEventListener('click', closeDayPanel);
       document.getElementById('dayPanel')?.addEventListener('click', (e) => {
@@ -4741,8 +4747,8 @@
 
       const modal = document.getElementById('eventModal'), modalBody = document.getElementById('modalBody');
       const d = event._dateObj;
-      const dn = d.toLocaleDateString('es-CO', { weekday: 'long' });
-      const fd = d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
+      const dn = d.toLocaleDateString('es-CO', {weekday: 'long'});
+      const fd = d.toLocaleDateString('es-CO', {day: 'numeric', month: 'long', year: 'numeric'});
 
       const avisoSection = event._hasAviso ? `
         <div class="modal-aviso-section">
@@ -4802,7 +4808,7 @@
 
       track.innerHTML = avisoSlides.map((aviso, index) => {
         const dateObj = aviso._dateObj;
-        const dateStr = dateObj.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+        const dateStr = dateObj.toLocaleDateString('es-CO', {day: 'numeric', month: 'short'});
         const timeStr = aviso.hora;
         const avisoText = aviso.avisos.length > 100 ? aviso.avisos.substring(0, 100) + '...' : aviso.avisos;
 
@@ -4876,13 +4882,13 @@
     // ========================================
     // UTILIDADES
     // ========================================
-    function formatDate(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : '-'; }
+    function formatDate(s) {return s ? s.charAt(0).toUpperCase() + s.slice(1) : '-';}
 
     function formatMoney(amount) {
       if (!amount || isNaN(parseFloat(amount))) return '$0';
       const n = parseFloat(amount);
       if (moneyFormatCache.has(n)) return moneyFormatCache.get(n);
-      const f = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(n);
+      const f = new Intl.NumberFormat('es-CO', {style: 'currency', currency: 'COP', minimumFractionDigits: 0}).format(n);
       moneyFormatCache.set(n, f);
       return f;
     }
