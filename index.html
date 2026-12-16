@@ -1385,38 +1385,6 @@
       gap: 8px;
     }
 
-    .calendar-nav {
-      display: flex;
-      gap: 8px;
-    }
-
-    .calendar-nav-btn {
-      width: 36px;
-      height: 36px;
-      border: none;
-      background: var(--bg-body);
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      font-size: 1.2rem;
-      color: var(--text-primary);
-      transition: var(--transition);
-      border: 2px solid var(--border-card);
-    }
-
-    .calendar-nav-btn:hover {
-      background: var(--primary);
-      color: white;
-      border-color: var(--border-card-hover);
-    }
-
-    .calendar-nav-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-
     .calendar-legend {
       display: flex;
       flex-wrap: wrap;
@@ -2478,12 +2446,6 @@
         font-size: 1.1rem;
       }
 
-      .calendar-nav-btn {
-        width: 32px;
-        height: 32px;
-        font-size: 1rem;
-      }
-
       .calendar-weekday {
         font-size: 0.7rem;
         padding: 6px 2px;
@@ -3160,10 +3122,6 @@
       <div class="calendar-container">
         <div class="calendar-header">
           <h2 class="calendar-title">📅 Calendario</h2>
-          <div class="calendar-nav">
-            <button class="calendar-nav-btn" id="prevMonthBtn">◀</button>
-            <button class="calendar-nav-btn" id="nextMonthBtn">▶</button>
-          </div>
         </div>
         <div class="calendar-legend" id="calendarLegend"></div>
         <div class="calendar-grid" id="calendarGrid"></div>
@@ -3261,7 +3219,6 @@
     let allEvents = [];
     let filteredEvents = [];
     let loadStartTime = 0;
-    let calendarCurrentMonth = null;
     let monthLoadRequestId = 0;
 
     // Variables para el banner andante
@@ -3292,7 +3249,6 @@
 
       loadMonthData(currentMonth);
       setupEventListeners();
-      setupCalendarNavigation();
     });
 
     function updateDateTime() {
@@ -3512,7 +3468,6 @@
 
       currentMonth = monthKey;
       monthSelected = true; // ✅ Marcar que hay mes seleccionado
-      calendarCurrentMonth = null;
       const searchInput = document.getElementById('searchInput');
       if (searchInput) searchInput.value = '';
       localStorage.removeItem('avisoBannerClosed');
@@ -3551,6 +3506,7 @@
     // CARGA DE DATOS
     // ========================================
     async function loadMonthData(monthKey) {
+      const keepCalendarOpen = document.getElementById('tab-calendario')?.classList.contains('active') || false;
       loadStartTime = performance.now();
       const requestId = ++monthLoadRequestId;
       const config = SHEETS_CONFIG[monthKey];
@@ -3591,7 +3547,11 @@
 
         requestAnimationFrame(() => {
           renderAll(loadTime);
-          switchToDefaultTab(monthKey);
+          if (keepCalendarOpen) {
+            switchTab('calendario');
+          } else {
+            switchToDefaultTab(monthKey);
+          }
         });
 
       } catch (error) {
@@ -4306,7 +4266,9 @@
     function renderCalendario() {
       const grid = document.getElementById('calendarGrid');
       const empty = document.getElementById('calendarEmpty');
-      const config = calendarCurrentMonth ? SHEETS_CONFIG[calendarCurrentMonth] : SHEETS_CONFIG[currentMonth];
+      const config = SHEETS_CONFIG[currentMonth];
+      const calendarTitle = document.querySelector('.calendar-title');
+      if (calendarTitle) calendarTitle.textContent = `📅 Calendario - ${config.label}`;
 
       const events = filteredEvents.filter(e =>
         e._dateObj &&
@@ -4332,7 +4294,7 @@
       const daysInMonth = new Date(config.year, config.month + 1, 0).getDate();
       const firstDay = new Date(config.year, config.month, 1).getDay();
       const today = new Date();
-      const isCurrentMonthView = isCurrentMonth(calendarCurrentMonth || currentMonth);
+      const isCurrentMonthView = isCurrentMonth(currentMonth);
 
       const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
@@ -4378,7 +4340,7 @@
 
     // 🆕 NUEVA FUNCIÓN: Mostrar modal con todos los eventos de un día
     window.showModalDayEvents = function (day) {
-      const config = calendarCurrentMonth ? SHEETS_CONFIG[calendarCurrentMonth] : SHEETS_CONFIG[currentMonth];
+      const config = SHEETS_CONFIG[currentMonth];
 
       const dayEvents = filteredEvents.filter(e =>
         e._dateObj &&
@@ -4584,7 +4546,7 @@
     }
 
     window.showDayPanel = function (day) {
-      const config = calendarCurrentMonth ? SHEETS_CONFIG[calendarCurrentMonth] : SHEETS_CONFIG[currentMonth];
+      const config = SHEETS_CONFIG[currentMonth];
       const events = filteredEvents.filter(e =>
         e._dateObj &&
         e._dateObj.getDate() === day &&
@@ -4631,35 +4593,6 @@
       document.getElementById('dayPanel').classList.remove('active');
     }
 
-    function setupCalendarNavigation() {
-      const prevBtn = document.getElementById('prevMonthBtn');
-      const nextBtn = document.getElementById('nextMonthBtn');
-      prevBtn?.addEventListener('click', () => navigateCalendar(-1));
-      nextBtn?.addEventListener('click', () => navigateCalendar(1));
-    }
-
-    function navigateCalendar(direction) {
-      let targetMonth, targetYear;
-      if (calendarCurrentMonth) {
-        const config = SHEETS_CONFIG[calendarCurrentMonth];
-        targetMonth = config.month + direction;
-        targetYear = config.year;
-      } else {
-        const config = SHEETS_CONFIG[currentMonth];
-        targetMonth = config.month + direction;
-        targetYear = config.year;
-      }
-      if (targetMonth < 0) {targetMonth = 11; targetYear--;}
-      if (targetMonth > 11) {targetMonth = 0; targetYear++;}
-      const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-      const targetKey = `${monthNames[targetMonth]}-${targetYear}`.toLowerCase();
-      if (SHEETS_CONFIG[targetKey]) {
-        switchMonth(targetKey);
-      } else {
-        alert(`📅 ${getMonthName(targetMonth)} ${targetYear} no está disponible`);
-      }
-    }
-
     function renderAgenda() {
       document.getElementById('agendaView').innerHTML = '<div class="loading">Vista de agenda en desarrollo...</div>';
     }
@@ -4668,6 +4601,7 @@
       const nav = document.getElementById('tabsNav');
       if (isPastMonth(currentMonth)) {
         nav.innerHTML = `<button class="tab-btn primary active" onclick="switchTab('historico')">📜 Histórico</button>
+                      <button class="tab-btn" onclick="switchTab('calendario')">📅 Calendario</button>
                       <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>`;
       } else if (isFutureMonth(currentMonth)) {
         // ✅ AHORA INCLUYE ESTADÍSTICAS
@@ -4707,14 +4641,6 @@
       };
 
       if (map[tabName]) {
-        if (tabName === 'calendario') {
-          calendarCurrentMonth = null;
-          // ✅ CORRECCIÓN: Restaurar título del calendario
-          const calendarTitle = document.querySelector('.calendar-title');
-          if (calendarTitle) {
-            calendarTitle.textContent = '📅 Calendario';
-          }
-        }
         requestAnimationFrame(map[tabName]);
       }
     }
