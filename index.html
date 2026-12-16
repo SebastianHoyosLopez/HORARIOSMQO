@@ -3262,6 +3262,7 @@
     let filteredEvents = [];
     let loadStartTime = 0;
     let calendarCurrentMonth = null;
+    let monthLoadRequestId = 0;
 
     // Variables para el banner andante
     let avisoSlides = [];
@@ -3512,6 +3513,8 @@
       currentMonth = monthKey;
       monthSelected = true; // ✅ Marcar que hay mes seleccionado
       calendarCurrentMonth = null;
+      const searchInput = document.getElementById('searchInput');
+      if (searchInput) searchInput.value = '';
       localStorage.removeItem('avisoBannerClosed');
       document.getElementById('avisoBanner').style.display = 'none';
 
@@ -3549,6 +3552,7 @@
     // ========================================
     async function loadMonthData(monthKey) {
       loadStartTime = performance.now();
+      const requestId = ++monthLoadRequestId;
       const config = SHEETS_CONFIG[monthKey];
       const tbody = document.getElementById('tableBody');
       tbody.innerHTML = `<tr><td colspan="11" class="loading">Cargando ${config.label}...</td></tr>`;
@@ -3560,6 +3564,7 @@
         const response = await fetch(config.csvUrl);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const csvText = await response.text();
+        if (requestId !== monthLoadRequestId || monthKey !== currentMonth) return;
 
         allEvents = parseCSV(csvText).map(event => {
           const cacheKey = `${event.fecha}|${event.hora}`;
@@ -3569,6 +3574,15 @@
           event._personIcon = getPersonIconCached(event.encargado);
           event._personColor = getPersonColor(event.encargado);
           event._hasAviso = event.avisos && event.avisos.trim() !== '';
+          event._safe = {
+            fecha: escapeHtml(event.fecha),
+            dia: escapeHtml(event.dia),
+            hora: escapeHtml(event.hora),
+            notas: escapeHtml(event.notas),
+            lugar: escapeHtml(event.lugar),
+            encargado: escapeHtml(event.encargado),
+            avisos: escapeHtml(event.avisos)
+          };
           return event;
         });
 
@@ -3628,10 +3642,21 @@
     function parseCSVLine(line) {
       const row = [];
       let current = '', inQuotes = false;
-      for (let char of line) {
-        if (char === '"') inQuotes = !inQuotes;
-        else if (char === ',' && !inQuotes) {row.push(current.trim()); current = '';}
-        else current += char;
+      for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        if (char === '"' ) {
+          if (inQuotes && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (char === ',' && !inQuotes) {
+          row.push(current.trim());
+          current = '';
+        } else {
+          current += char;
+        }
       }
       row.push(current.trim());
       return row;
@@ -3676,6 +3701,7 @@
       filteredEvents = allEvents.filter(event => {
         const eventMes = parseEventMonth(event.fecha);
         if (eventMes !== config.month) return false;
+        if (event._dateObj && event._dateObj.getFullYear() !== config.year) return false;
         if (term) {
           const searchStr = `${event.fecha} ${event.lugar} ${event.encargado} ${event.notas} ${event.avisos}`.toLowerCase();
           return searchStr.includes(term);
@@ -3900,13 +3926,13 @@
       const sorted = [...future].sort((a, b) => a._dateObj - b._dateObj);
       tbody.innerHTML = sorted.map(e => {
         const avisoCell = e._hasAviso
-          ? `<td><span class="badge-aviso" title="${escapeHtml(e.avisos)}">⚠️ ${escapeHtml(e.avisos).substring(0, 20)}${e.avisos.length > 20 ? '...' : ''}</span></td>`
+          ? `<td><span class="badge-aviso" title="${e._safe.avisos}">⚠️ ${e._safe.avisos.substring(0, 20)}${e.avisos.length > 20 ? '...' : ''}</span></td>`
           : `<td>-</td>`;
 
-        return `<tr onclick="showModalEvent('${escapeHtml(e.fecha)}','${escapeHtml(e.hora)}')" style="cursor:pointer">` +
-          `<td><span class="table-date">${formatDate(e.fecha)}</span></td><td><span class="table-day">${e.dia}</span></td><td>${e.hora}</td>` +
-          `<td title="${escapeHtml(e.lugar)}">${e.lugar || '-'}</td><td><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e.encargado || '-'}</span></td>` +
-          `<td title="${escapeHtml(e.notas)}">${e.notas || '-'}</td>` +
+        return `<tr onclick="showModalEvent('${e._safe.fecha}','${e._safe.hora}')" style="cursor:pointer">` +
+          `<td><span class="table-date">${formatDate(e._safe.fecha)}</span></td><td><span class="table-day">${e._safe.dia}</span></td><td>${e._safe.hora}</td>` +
+          `<td title="${e._safe.lugar}">${e._safe.lugar || '-'}</td><td><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e._safe.encargado || '-'}</span></td>` +
+          `<td title="${e._safe.notas}">${e._safe.notas || '-'}</td>` +
           avisoCell +
           `<td class="table-money">${formatMoney(e.transPago)}</td>` +
           `<td class="table-money ${e._isPast ? 'paid' : ''}">${formatMoney(e.pago)}</td>` +
@@ -3969,17 +3995,17 @@
 
       sorted.forEach(e => {
         const avisoCell = e._hasAviso
-          ? `<td><span class="badge-aviso" title="${escapeHtml(e.avisos)}">⚠️ ${escapeHtml(e.avisos).substring(0, 15)}${e.avisos.length > 15 ? '...' : ''}</span></td>`
+          ? `<td><span class="badge-aviso" title="${e._safe.avisos}">⚠️ ${e._safe.avisos.substring(0, 15)}${e.avisos.length > 15 ? '...' : ''}</span></td>`
           : `<td>-</td>`;
 
         html += `
-      <tr onclick="showModalEvent('${escapeHtml(e.fecha)}','${escapeHtml(e.hora)}')" style="cursor:pointer">
-        <td><span class="table-date">${formatDate(e.fecha)}</span></td>
-        <td><span class="table-day">${e.dia}</span></td>
-        <td>${e.hora}</td>
-        <td title="${escapeHtml(e.lugar)}">${e.lugar || '-'}</td>
-        <td><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e.encargado || '-'}</span></td>
-        <td title="${escapeHtml(e.notas)}" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.notas || '-'}</td>
+      <tr onclick="showModalEvent('${e._safe.fecha}','${e._safe.hora}')" style="cursor:pointer">
+        <td><span class="table-date">${formatDate(e._safe.fecha)}</span></td>
+        <td><span class="table-day">${e._safe.dia}</span></td>
+        <td>${e._safe.hora}</td>
+        <td title="${e._safe.lugar}">${e._safe.lugar || '-'}</td>
+        <td><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e._safe.encargado || '-'}</span></td>
+        <td title="${e._safe.notas}" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e._safe.notas || '-'}</td>
         ${avisoCell}
         <td class="table-money">${formatMoney(e.transPago)}</td>
         <td class="table-money paid">${formatMoney(e.pago)}</td>
@@ -4023,9 +4049,9 @@
         html += `<div class="weekly-section"><div class="weekly-header"><span class="calendar-icon">📅</span>${dayName.charAt(0).toUpperCase() + dayName.slice(1)}, ${dayNum} de ${monthName} (${eventCount} evento${eventCount > 1 ? 's' : ''})</div>`;
         g.events.forEach(e => {
           const avisoBadge = e._hasAviso ? `<span class="badge-aviso" style="margin-left:auto" title="${escapeHtml(e.avisos)}">⚠️</span>` : '';
-          html += `<div class="event-row ${e._hasAviso ? 'has-aviso' : ''}" onclick="showModalEvent('${escapeHtml(e.fecha)}','${escapeHtml(e.hora)}')">` +
-            `<div class="event-row-header"><div class="event-time"><span class="clock-icon">🕐</span>${e.hora}</div><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e.encargado || '-'}</span>${avisoBadge}</div>` +
-            `<div class="event-row-body"><div class="event-detail"><span class="icon">📍</span><span title="${escapeHtml(e.lugar)}">${e.lugar || 'Sin lugar'}</span></div>` +
+          html += `<div class="event-row ${e._hasAviso ? 'has-aviso' : ''}" onclick="showModalEvent('${e._safe.fecha}','${e._safe.hora}')">` +
+            `<div class="event-row-header"><div class="event-time"><span class="clock-icon">🕐</span>${e._safe.hora}</div><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e._safe.encargado || '-'}</span>${avisoBadge}</div>` +
+            `<div class="event-row-body"><div class="event-detail"><span class="icon">📍</span><span title="${e._safe.lugar}">${e._safe.lugar || 'Sin lugar'}</span></div>` +
             `<div class="event-detail money payment"><span class="icon">💰</span>Pago: ${formatMoney(e.pago)}</div>` +
             `<div class="event-detail money transport"><span class="icon">🚗</span>Transporte: ${formatMoney(e.transPago)}</div></div></div>`;
         });
@@ -4036,13 +4062,13 @@
 
     function renderEstadisticas() {
       const container = document.getElementById('estadisticasView');
-
-      // ✅ CORRECCIÓN: Definir variables DENTRO de la función
-      const baseEvents = filteredEvents.length ? filteredEvents : allEvents;
-      const events = baseEvents; // Usar todos los eventos filtrados
+      const searchTerm = document.getElementById('searchInput')?.value?.trim() || '';
+      const events = filteredEvents;
 
       if (!events.length) {
-        container.innerHTML = '<div class="no-results">📭 No hay datos para mostrar estadísticas</div>';
+        container.innerHTML = searchTerm
+          ? `<div class="no-results">🔍 No hay coincidencias para "${escapeHtml(searchTerm)}"</div>`
+          : '<div class="no-results">📭 No hay datos para mostrar estadísticas</div>';
         return;
       }
 
@@ -4168,7 +4194,7 @@
             const pct = totalAnalisis ? ((d.pago / totalAnalisis) * 100).toFixed(1) : 0;
             return `<div style="margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:4px;">
-              <span style="font-weight:600;">${p}</span>
+              <span style="font-weight:600;">${escapeHtml(p)}</span>
               <span style="color:var(--text-secondary);">${d.count} evt. | ${formatMoney(d.pago)}</span>
             </div>
             <div style="background:var(--bg-body); border-radius:4px; height:8px; overflow:hidden;">
@@ -4261,7 +4287,7 @@
       container.innerHTML = personas.map(p => {
         const color = PERSON_COLORS[p] || PERSON_COLORS.default;
         const name = p.charAt(0).toUpperCase() + p.slice(1);
-        return `<span class="legend-item"><span class="legend-dot" style="background:${color}"></span>${name}</span>`;
+        return `<span class="legend-item"><span class="legend-dot" style="background:${color}"></span>${escapeHtml(name)}</span>`;
       }).join('');
     }
 
@@ -4312,7 +4338,7 @@
 
         const eventDots = hasEvents ? dayEvents.slice(0, 4).map(e => {
           const hasAvisoClass = e._hasAviso ? 'has-aviso' : '';
-          return `<span class="event-dot ${hasAvisoClass}" style="background:${e._personColor}" title="${e.encargado}: ${e.hora} - ${e.lugar}${e._hasAviso ? ' ⚠️ ' + e.avisos : ''}"></span>`;
+          return `<span class="event-dot ${hasAvisoClass}" style="background:${e._personColor}" title="${e._safe.encargado}: ${e._safe.hora} - ${e._safe.lugar}${e._hasAviso ? ' ⚠️ ' + e._safe.avisos : ''}"></span>`;
         }).join('') : '';
 
         const moreBadge = dayEvents.length > 4 ? `<span class="event-count-badge">+${dayEvents.length - 4}</span>` : '';
@@ -4405,9 +4431,9 @@
             
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
               <div style="display: flex; align-items: center; gap: 10px; flex: 1;">
-                <span style="font-size: 1.3rem; font-weight: 700; color: var(--text-primary); min-width: 60px;">🕐 ${event.hora}</span>
+                <span style="font-size: 1.3rem; font-weight: 700; color: var(--text-primary); min-width: 60px;">🕐 ${event._safe.hora}</span>
                 <span class="badge-person ${badgeClass}" style="font-size: 0.8rem;">
-                  ${event._personIcon} ${event.encargado || '-'}
+                  ${event._personIcon} ${event._safe.encargado || '-'}
                 </span>
                 ${avisoBadge}
               </div>
@@ -4420,7 +4446,7 @@
               <div style="display: flex; align-items: center; gap: 6px; color: var(--text-secondary);">
                 <span>📍</span>
                 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(event.lugar)}">
-                  ${event.lugar || 'Sin lugar'}
+                  ${event._safe.lugar || 'Sin lugar'}
                 </span>
               </div>
               <div style="display: flex; align-items: center; gap: 6px; color: var(--success); font-weight: 600;">
@@ -4437,9 +4463,9 @@
               </div>
             </div>
 
-            ${event.notas ? `
+            ${event._safe.notas ? `
               <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-light); font-size: 0.8rem; color: var(--text-secondary);">
-                <strong>Notas:</strong> ${escapeHtml(event.notas)}
+                <strong>Notas:</strong> ${event._safe.notas}
               </div>
             ` : ''}
 
@@ -4575,10 +4601,10 @@
           const avisoBadge = e._hasAviso ? `<span class="badge-aviso" style="margin-left:auto;font-size:0.65rem" title="${escapeHtml(e.avisos)}">⚠️</span>` : '';
 
           return `
-            <div class="day-event-item ${borderClass} ${avisoClass}" onclick="showModalEvent('${escapeHtml(e.fecha)}','${escapeHtml(e.hora)}');closeDayPanel();" role="button" tabindex="0">
-              <span class="day-event-time">🕐 ${e.hora}</span>
-              <span class="day-event-place" title="${escapeHtml(e.lugar)}">${e.lugar || 'Sin lugar'}</span>
-              <span class="day-event-badge" style="background:${personColor}">${e.encargado || '-'}</span>
+            <div class="day-event-item ${borderClass} ${avisoClass}" onclick="showModalEvent('${e._safe.fecha}','${e._safe.hora}');closeDayPanel();" role="button" tabindex="0">
+              <span class="day-event-time">🕐 ${e._safe.hora}</span>
+              <span class="day-event-place" title="${e._safe.lugar}">${e._safe.lugar || 'Sin lugar'}</span>
+              <span class="day-event-badge" style="background:${personColor}">${e._safe.encargado || '-'}</span>
               ${avisoBadge}
             </div>
           `;
@@ -4616,9 +4642,7 @@
       const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
       const targetKey = `${monthNames[targetMonth]}-${targetYear}`.toLowerCase();
       if (SHEETS_CONFIG[targetKey]) {
-        calendarCurrentMonth = targetKey;
-        renderCalendario();
-        document.querySelector('.calendar-title').textContent = `📅 ${SHEETS_CONFIG[targetKey].label}`;
+        switchMonth(targetKey);
       } else {
         alert(`📅 ${getMonthName(targetMonth)} ${targetYear} no está disponible`);
       }
@@ -4638,16 +4662,14 @@
         nav.innerHTML = `<button class="tab-btn primary active" onclick="switchTab('tabla')">📊 Tabla</button>
                  <button class="tab-btn" onclick="switchTab('lista')">📝 Lista</button>
                  <button class="tab-btn" onclick="switchTab('calendario')">📅 Calendario</button>
-                 <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>
-                 <button class="tab-btn" onclick="switchTab('rendimiento')">📈 Rendimiento Anual</button>`;
+                 <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>`;
 
       } else {
         nav.innerHTML = `<button class="tab-btn primary active" onclick="switchTab('tabla')">📊 Tabla</button>
                  <button class="tab-btn" onclick="switchTab('lista')">📝 Lista</button>
                  <button class="tab-btn" onclick="switchTab('calendario')">📅 Calendario</button>
                  <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>
-                 <button class="tab-btn" onclick="switchTab('historico')">📜 Histórico</button>
-                 <button class="tab-btn" onclick="switchTab('rendimiento')">📈 Rendimiento Anual</button>`;
+                 <button class="tab-btn" onclick="switchTab('historico')">📜 Histórico</button>`;
       }
     }
 
@@ -4657,7 +4679,12 @@
       document.querySelectorAll('.tab-btn').forEach(b => {
         if (b.getAttribute('onclick')?.includes(`'${tabName}'`)) b.classList.add('active');
       });
-      document.getElementById(`tab-${tabName}`).classList.add('active');
+      const tabElement = document.getElementById(`tab-${tabName}`);
+      if (!tabElement) {
+        switchTab('tabla');
+        return;
+      }
+      tabElement.classList.add('active');
 
       const map = {
         tabla: renderTable,
@@ -4701,8 +4728,15 @@
           applyFilters();
           requestAnimationFrame(() => {
             renderTable();
+            renderLista();
             renderUpcomingCards();
             renderStats(((performance.now() - loadStartTime) / 1000).toFixed(2));
+            if (document.getElementById('tab-estadisticas')?.classList.contains('active')) {
+              renderEstadisticas();
+            }
+            if (document.getElementById('tab-historico')?.classList.contains('active')) {
+              renderHistoricoCompleto();
+            }
             renderCalendarLegend();
             renderAvisoBanner();
             if (document.getElementById('tab-calendario')?.classList.contains('active')) {
@@ -4761,12 +4795,12 @@
       ` : '';
 
       modalBody.innerHTML =
-        `<div class="modal-date-section"><div class="modal-date-main"><span style="background:#d32f2f;color:white;padding:2px 10px;border-radius:6px;font-size:0.85rem;font-weight:700;">${d.getDate()}</span> ${dn.charAt(0).toUpperCase() + dn.slice(1)}, ${fd}</div><div class="modal-date-time"><span>🕐</span><span>${event.hora}</span></div></div>` +
+        `<div class="modal-date-section"><div class="modal-date-main"><span style="background:#d32f2f;color:white;padding:2px 10px;border-radius:6px;font-size:0.85rem;font-weight:700;">${d.getDate()}</span> ${dn.charAt(0).toUpperCase() + dn.slice(1)}, ${fd}</div><div class="modal-date-time"><span>🕐</span><span>${event._safe.hora}</span></div></div>` +
         avisoSection +
-        `<div class="modal-row"><div class="modal-icon">📍</div><div class="modal-content-wrapper"><div class="modal-label">LUGAR</div><div class="modal-value">${event.lugar || 'Sin lugar'}</div></div></div>` +
-        `<div class="modal-row"><div class="modal-icon">🎹</div><div class="modal-content-wrapper"><div class="modal-label">ENCARGADO</div><div class="modal-value">${event.encargado || '-'} <span class="modal-badge modal-badge-purple">🎹 ${event.encargado || '-'}</span></div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">📍</div><div class="modal-content-wrapper"><div class="modal-label">LUGAR</div><div class="modal-value">${event._safe.lugar || 'Sin lugar'}</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">🎹</div><div class="modal-content-wrapper"><div class="modal-label">ENCARGADO</div><div class="modal-value">${event._safe.encargado || '-'} <span class="modal-badge modal-badge-purple">🎹 ${event._safe.encargado || '-'}</span></div></div></div>` +
         `<div class="modal-row"><div class="modal-icon">👥</div><div class="modal-content-wrapper"><div class="modal-label">MÚSICOS</div><div class="modal-value">${event.numMusicos || '0'} integrantes</div></div></div>` +
-        `<div class="modal-row"><div class="modal-icon">📝</div><div class="modal-content-wrapper"><div class="modal-label">NOTAS</div><div class="modal-value">${event.notas || 'Sin notas'}</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">📝</div><div class="modal-content-wrapper"><div class="modal-label">NOTAS</div><div class="modal-value">${event._safe.notas || 'Sin notas'}</div></div></div>` +
         `<div class="modal-row"><div class="modal-icon">🚗</div><div class="modal-content-wrapper"><div class="modal-label">TRANSPORTE</div><div class="modal-value money-transport">${formatMoney(event.transPago)}</div></div></div>` +
         `<div class="modal-row"><div class="modal-icon">💰</div><div class="modal-content-wrapper"><div class="modal-label">PAGO EVENTO</div><div class="modal-value money-event">${formatMoney(event.pago)}</div></div></div>` +
         `<div class="modal-row"><div class="modal-icon">✅</div><div class="modal-content-wrapper"><div class="modal-label">ESTADO</div><div class="modal-value"><span class="modal-badge modal-badge-green">${event._isPast ? 'CONFIRMADO' : 'PENDIENTE'}</span></div></div></div>` +
