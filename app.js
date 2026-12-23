@@ -1,0 +1,2163 @@
+// ========================================
+    // CONFIGURACIÓN
+    // ========================================
+    const SHEETS_CONFIG = {
+      'marzo-2026': {label: 'Marzo 2026', month: 2, year: 2026},
+      'abril-2026': {label: 'Abril 2026', month: 3, year: 2026},
+      'mayo-2026': {label: 'Mayo 2026', month: 4, year: 2026},
+      'junio-2026': {label: 'Junio 2026', month: 5, year: 2026},
+      'julio-2026': {label: 'Julio 2026', month: 6, year: 2026},
+      'agosto-2026': {label: 'Agosto 2026', month: 7, year: 2026},
+      'septiembre-2026': {label: 'Septiembre 2026', month: 8, year: 2026},
+      'octubre-2026': {label: 'Octubre 2026', month: 9, year: 2026},
+      'noviembre-2026': {label: 'Noviembre 2026', month: 10, year: 2026},
+      'diciembre-2026': {label: 'Diciembre 2026', month: 11, year: 2026},
+      'enero-2027': {label: 'Enero 2027', month: 0, year: 2027},
+      'febrero-2027': {label: 'Febrero 2027', month: 1, year: 2027}
+    };
+
+    const PERSON_COLORS = {
+      'tatan': '#2c912c', 'cacho': '#ce843b',
+      'andrés': '#44311b', 'andres': '#44311b',
+      'alqui': '#2d4e56', 'alquibar': '#2d4e56',
+      'ricardo': '#CDDC39', 'default': '#1976d2'
+    };
+
+    // ========================================
+    // ESTADO GLOBAL
+    // ========================================
+    let currentMonth = getCurrentColombiaMonth();
+    let allEvents = [];
+    let filteredEvents = [];
+    let loadStartTime = 0;
+    let monthLoadRequestId = 0;
+    let supabaseClient = null;
+    let currentUser = null;
+    let activeEventId = null;
+    let csvValidation = null;
+
+    // Variables para el banner andante
+    let avisoSlides = [];
+    let currentAvisoIndex = 0;
+    let avisoInterval = null;
+    const AVISO_ROTATION_TIME = 5000; // 5 segundos por aviso
+
+    const dateCache = new Map();
+    const badgeCache = new Map();
+    const iconCache = new Map();
+    const moneyFormatCache = new Map();
+    let searchDebounceTimer = null;
+    // Estado para controlar si hay un mes seleccionado
+    let monthSelected = false;
+
+    async function initializeSupabase() {
+      const {url, anonKey} = window.SUPABASE_CONFIG || {};
+      if (!url || !anonKey || url.includes('YOUR_PROJECT') || anonKey.includes('YOUR_')) {
+        updateAuthControls();
+        showBackendStatus('Configura la URL del proyecto y la clave pública en supabase-config.js para conectar la agenda.', 'warning');
+        document.getElementById('tableBody').innerHTML =
+          '<tr><td colspan="11" class="no-results">Configura Supabase para cargar la agenda.</td></tr>';
+        return;
+      }
+
+      try {
+        const {createClient} = await import('https://esm.sh/@supabase/supabase-js@2');
+        supabaseClient = createClient(url, anonKey);
+        const {data, error} = await supabaseClient.auth.getSession();
+        if (error) throw error;
+
+        currentUser = data.session?.user || null;
+        supabaseClient.auth.onAuthStateChange((_event, session) => {
+          currentUser = session?.user || null;
+          updateAuthControls();
+        });
+
+        updateAuthControls();
+        await loadMonthData(currentMonth);
+      } catch (error) {
+        console.error('Error inicializando Supabase:', error);
+        updateAuthControls();
+        showBackendStatus(`No fue posible conectar con Supabase: ${error.message}`, 'error');
+      }
+    }
+
+    function updateAuthControls() {
+      const authStatus = document.getElementById('authStatus');
+      const loginButton = document.getElementById('loginButton');
+      const logoutButton = document.getElementById('logoutButton');
+      const addEventButton = document.getElementById('addEventButton');
+      if (!authStatus) return;
+
+      authStatus.textContent = currentUser ? currentUser.email : 'Solo lectura';
+      loginButton.hidden = Boolean(currentUser);
+      logoutButton.hidden = !currentUser;
+      addEventButton.disabled = !currentUser || !supabaseClient;
+      addEventButton.title = currentUser ? 'Agregar un evento' : 'Inicia sesión para agregar eventos';
+    }
+
+    function showBackendStatus(message, type = 'info') {
+      const panel = document.getElementById('backendStatusPanel');
+      if (!panel) return;
+      panel.className = `backend-status-panel is-visible ${type}`;
+      panel.textContent = message;
+    }
+
+    function clearBackendStatus() {
+      const panel = document.getElementById('backendStatusPanel');
+      if (!panel) return;
+      panel.className = 'backend-status-panel';
+      panel.textContent = '';
+    }
+
+    // ========================================
+    // INICIALIZACIÓN
+    // ========================================
+    document.addEventListener('DOMContentLoaded', () => {
+      updateDateTime();
+      setInterval(updateDateTime, 60000);
+      initMonthSelector();
+
+      if (localStorage.getItem('avisoBannerClosed') === 'true') {
+        document.getElementById('avisoBanner').style.display = 'none';
+      }
+
+      setupEventListeners();
+      initializeSupabase();
+    });
+
+    function updateDateTime() {
+      const now = new Date();
+      document.getElementById('currentDateTime').textContent =
+        now.toLocaleString('es-CO', {
+          day: 'numeric', month: 'numeric', year: 'numeric',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+        });
+    }
+
+    // ========================================
+    // SELECTOR DE MESES - REDISEÑO ESCALABLE
+    // ========================================
+    let currentYearFilter = new Date().getFullYear(); // Año visible por defecto
+
+    function initMonthSelector() {
+      const container = document.getElementById('monthSelector');
+      container.innerHTML = '';
+
+      // 📅 Agrupar meses por año
+      const monthsByYear = {};
+      Object.entries(SHEETS_CONFIG).forEach(([key, config]) => {
+        if (!monthsByYear[config.year]) monthsByYear[config.year] = [];
+        monthsByYear[config.year].push({key, config});
+      });
+
+      // Ordenar meses dentro de cada año
+      Object.values(monthsByYear).forEach(months => {
+        months.sort((a, b) => a.config.month - b.config.month);
+      });
+
+      const years = Object.keys(monthsByYear).map(Number).sort();
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonthNum = now.getMonth();
+
+      // Asegurar que el año actual esté seleccionado si existe
+      if (monthsByYear[currentYear]) {
+        currentYearFilter = currentYear;
+      } else {
+        currentYearFilter = years[0];
+      }
+
+      // 🔖 SELECTOR DE AÑOS (tabs)
+      const yearSelector = document.createElement('div');
+      yearSelector.className = 'year-selector';
+      yearSelector.innerHTML = `
+        <span class="year-selector-label">📅 Año:</span>
+        ${years.map(year => {
+        const count = monthsByYear[year].length;
+        const isActive = year === currentYearFilter;
+        return `
+                <button class="year-tab ${isActive ? 'active' : ''}"
+                        data-year="${year}"
+                        onclick="filterMonthsByYear(${year})">
+                    ${year}
+                    <span class="month-count">${count}</span>
+                </button>
+            `;
+      }).join('')}
+    `;
+      container.appendChild(yearSelector);
+
+      // 📆 GRID DE MESES del año seleccionado
+      const monthsGrid = document.createElement('div');
+      monthsGrid.className = 'months-grid';
+      monthsGrid.id = 'monthsGrid';
+      container.appendChild(monthsGrid);
+
+      // Renderizar meses del año activo
+      renderMonthsGrid(monthsByYear[currentYearFilter], currentMonthNum, currentYear);
+    }
+
+    function renderMonthsGrid(months, currentMonthNum, currentYear) {
+      const grid = document.getElementById('monthsGrid');
+      if (!grid) return;
+
+      if (!months || months.length === 0) {
+        grid.className = 'months-grid empty';
+        grid.innerHTML = '📭 No hay meses registrados para este año';
+        return;
+      }
+
+      grid.className = 'months-grid';
+      const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
+        'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+      grid.innerHTML = months.map(({key, config}) => {
+        const isActive = key === currentMonth;
+        const isCurrentMonth = config.year === currentYear && config.month === currentMonthNum;
+        const shortName = monthNames[config.month];
+
+        return `
+            <button class="btn ${isActive ? 'active' : ''} ${isCurrentMonth ? 'current-month' : ''}"
+                    onclick="switchMonth('${key}')"
+                    title="${config.label}${isCurrentMonth ? ' (Mes actual)' : ''}">
+                <span class="month-name">${shortName}</span>
+                <span class="month-year">${config.year}</span>
+            </button>
+        `;
+      }).join('');
+    }
+
+    function filterMonthsByYear(year) {
+      currentYearFilter = year;
+      monthSelected = false; // ✅ Resetear selección de mes
+
+      // Actualizar tabs de años
+      document.querySelectorAll('.year-tab').forEach(tab => {
+        tab.classList.toggle('active', parseInt(tab.dataset.year) === year);
+      });
+
+      // Re-agrupar y renderizar solo los meses
+      const monthsByYear = {};
+      Object.entries(SHEETS_CONFIG).forEach(([key, config]) => {
+        if (!monthsByYear[config.year]) monthsByYear[config.year] = [];
+        monthsByYear[config.year].push({key, config});
+      });
+
+      const now = new Date();
+      renderMonthsGrid(
+        monthsByYear[year]?.sort((a, b) => a.config.month - b.config.month) || [],
+        now.getMonth(),
+        now.getFullYear()
+      );
+
+      // ✅ OCULTAR todas las secciones de datos
+      hideDataSections();
+    }
+
+    // ✅ NUEVA FUNCIÓN: Ocultar secciones de datos
+    function hideDataSections() {
+      // Ocultar sección de próximos eventos
+      const upcomingSection = document.getElementById('upcomingSection');
+      if (upcomingSection) upcomingSection.classList.add('hidden');
+
+      // Ocultar barra de estadísticas
+      const statsBar = document.querySelector('.stats-bar');
+      if (statsBar) statsBar.style.display = 'none';
+
+      // Ocultar búsqueda
+      const searchContainer = document.querySelector('.search-container');
+      if (searchContainer) searchContainer.style.display = 'none';
+
+      // Ocultar tabs de contenido
+      const tabsNav = document.getElementById('tabsNav');
+      if (tabsNav) tabsNav.style.display = 'none';
+
+      // Ocultar todos los contenidos de tabs
+      document.querySelectorAll('.tab-content').forEach(tab => {
+        tab.style.display = 'none';
+      });
+
+      // Mostrar mensaje de selección
+      showMonthSelectionMessage();
+    }
+
+    // ✅ NUEVA FUNCIÓN: Mostrar mensaje de selección de mes
+    function showMonthSelectionMessage() {
+      // Crear contenedor si no existe
+      let messageContainer = document.getElementById('monthSelectionMessage');
+      if (!messageContainer) {
+        messageContainer = document.createElement('div');
+        messageContainer.id = 'monthSelectionMessage';
+        messageContainer.className = 'table-section';
+        messageContainer.style.marginTop = '16px';
+        document.querySelector('.container').appendChild(messageContainer);
+      }
+
+      messageContainer.innerHTML = `
+        <div style="text-align: center; padding: 40px 20px;">
+            <div style="font-size: 4rem; margin-bottom: 16px; opacity: 0.5;">📅</div>
+            <h3 style="color: var(--text-primary); font-size: 1.3rem; margin-bottom: 12px;">
+                Selecciona un mes para ver los datos
+            </h3>
+            <p style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.6; max-width: 500px; margin: 0 auto;">
+                Haz clic en cualquiera de los meses disponibles arriba para cargar los eventos,
+                estadísticas y toda la información del mes seleccionado.
+            </p>
+            <div style="margin-top: 24px; padding: 16px; background: var(--primary-light); border-radius: 8px; border-left: 4px solid var(--primary); display: inline-block;">
+                <div style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">
+                    💡 <strong>Tip:</strong> Los meses con datos disponibles se mostrarán con el año correspondiente
+                </div>
+            </div>
+        </div>
+    `;
+      messageContainer.style.display = 'block';
+    }
+
+    // ✅ NUEVA FUNCIÓN: Mostrar secciones de datos
+    function showDataSections() {
+      // Ocultar mensaje de selección
+      const messageContainer = document.getElementById('monthSelectionMessage');
+      if (messageContainer) messageContainer.style.display = 'none';
+
+      // Mostrar barra de estadísticas
+      const statsBar = document.querySelector('.stats-bar');
+      if (statsBar) statsBar.style.display = 'block';
+
+      // Mostrar búsqueda
+      const searchContainer = document.querySelector('.search-container');
+      if (searchContainer) searchContainer.style.display = 'flex';
+
+      // Mostrar tabs de contenido
+      const tabsNav = document.getElementById('tabsNav');
+      if (tabsNav) tabsNav.style.display = 'flex';
+
+      // Restaurar display de tabs de contenido (se manejará en switchToDefaultTab)
+      document.querySelectorAll('.tab-content').forEach(tab => {
+        tab.style.display = '';
+      });
+    }
+
+    function switchMonth(monthKey) {
+      if (currentMonth === monthKey && monthSelected) return;
+
+      currentMonth = monthKey;
+      monthSelected = true; // ✅ Marcar que hay mes seleccionado
+      const searchInput = document.getElementById('searchInput');
+      if (searchInput) searchInput.value = '';
+      localStorage.removeItem('avisoBannerClosed');
+      document.getElementById('avisoBanner').style.display = 'none';
+
+      // Detener el carrusel de avisos al cambiar de mes
+      if (avisoInterval) {
+        clearInterval(avisoInterval);
+        avisoInterval = null;
+      }
+
+      // Actualizar botones de meses
+      document.querySelectorAll('.months-grid .btn').forEach(btn => {
+        const monthName = btn.querySelector('.month-name')?.textContent.toLowerCase();
+        const monthYear = btn.querySelector('.month-year')?.textContent;
+        const config = SHEETS_CONFIG[monthKey];
+        const monthNames = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+        const btnMonth = monthNames[config.month];
+
+        if (monthName === btnMonth && monthYear == config.year) {
+          btn.classList.add('active');
+        } else {
+          btn.classList.remove('active');
+        }
+      });
+
+      dateCache.clear();
+
+      // ✅ MOSTRAR secciones de datos antes de cargar
+      showDataSections();
+
+      loadMonthData(monthKey);
+    }
+
+    // ========================================
+    // CARGA DE DATOS
+    // ========================================
+    async function loadMonthData(monthKey) {
+      const keepCalendarOpen = document.getElementById('tab-calendario')?.classList.contains('active') || false;
+      loadStartTime = performance.now();
+      const requestId = ++monthLoadRequestId;
+      const config = SHEETS_CONFIG[monthKey];
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = `<tr><td colspan="11" class="loading">Cargando ${config.label}...</td></tr>`;
+      document.getElementById('upcomingCards').innerHTML = '<div class="loading">Cargando...</div>';
+      document.getElementById('historicoView').innerHTML = '<div class="loading">Cargando histórico...</div>';
+      document.getElementById('calendarGrid').innerHTML = '<div class="loading" style="grid-column:1/-1;text-align:center;padding:20px;">Cargando calendario...</div>';
+
+      try {
+        if (!supabaseClient) throw new Error('Supabase no está configurado.');
+        const startDate = monthDateString(config.year, config.month, 1);
+        const endDate = monthDateString(config.year, config.month + 1, 1);
+        const {data, error} = await supabaseClient
+          .from('events')
+          .select('*')
+          .gte('fecha', startDate)
+          .lt('fecha', endDate)
+          .order('fecha')
+          .order('hora');
+        if (error) throw error;
+        if (requestId !== monthLoadRequestId || monthKey !== currentMonth) return;
+
+        allEvents = data.map(databaseRowToEvent).map(event => {
+          const cacheKey = `${event.id}|${event.fecha}|${event.hora}`;
+          event._dateObj = parseEventDateObjectCached(event.fecha, event.hora, cacheKey);
+          event._isPast = event._dateObj ? event._dateObj < new Date() : false;
+          event._badgeClass = getPersonBadgeClassCached(event.encargado);
+          event._personIcon = getPersonIconCached(event.encargado);
+          event._personColor = getPersonColor(event.encargado);
+          event._hasAviso = event.avisos && event.avisos.trim() !== '';
+          event._safe = {
+            fecha: escapeHtml(event.fecha),
+            dia: escapeHtml(event.dia),
+            hora: escapeHtml(event.hora),
+            notas: escapeHtml(event.notas),
+            lugar: escapeHtml(event.lugar),
+            encargado: escapeHtml(event.encargado),
+            avisos: escapeHtml(event.avisos)
+          };
+          return event;
+        });
+
+        applyFilters();
+        clearBackendStatus();
+        const loadTime = ((performance.now() - loadStartTime) / 1000).toFixed(2);
+
+        requestAnimationFrame(() => {
+          renderAll(loadTime);
+          if (keepCalendarOpen) {
+            switchTab('calendario');
+          } else {
+            switchToDefaultTab(monthKey);
+          }
+        });
+
+      } catch (error) {
+        console.error('Error cargando datos:', error);
+        document.getElementById('tableBody').innerHTML =
+          `<tr><td colspan="11" class="error">⚠️ Error: ${escapeHtml(error.message)}</td></tr>`;
+        showBackendStatus(`No fue posible cargar los eventos: ${error.message}`, 'error');
+      }
+    }
+
+    function monthDateString(year, month, day) {
+      const date = new Date(year, month, day);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+
+    function databaseRowToEvent(row) {
+      const date = new Date(`${row.fecha}T12:00:00`);
+      return {
+        id: row.id,
+        fecha: date.toLocaleDateString('es-CO', {day: 'numeric', month: 'long', year: 'numeric'}),
+        dia: date.toLocaleDateString('es-CO', {weekday: 'long'}),
+        hora: formatTimeForDisplay(row.hora),
+        _timeValue: row.hora,
+        notas: row.notas || '',
+        lugar: row.lugar || '',
+        encargado: row.encargado || '',
+        pago: String(row.pago ?? 0),
+        numMusicos: String(row.num_musicos ?? 0),
+        transPago: String(row.trans_pago ?? 0),
+        avisos: row.avisos || ''
+      };
+    }
+
+    function formatTimeForDisplay(value) {
+      const match = String(value || '').match(/^(\d{1,2}):(\d{2})/);
+      if (!match) return String(value || '');
+      const hour = Number(match[1]);
+      const suffix = hour >= 12 ? 'PM' : 'AM';
+      return `${hour % 12 || 12}:${match[2]} ${suffix}`;
+    }
+
+    // ========================================
+    // 🔄 PARSING Y VALIDACIÓN DETALLADA DEL CSV
+    // ========================================
+    const CSV_COLUMNS = [
+      {key: 'fecha', label: 'Fecha', required: true, aliases: ['fecha', 'fechas', 'date']},
+      {key: 'dia', label: 'Día', required: true, aliases: ['dia', 'día', 'day']},
+      {key: 'hora', label: 'Hora', required: true, aliases: ['hora', 'horario', 'time']},
+      {key: 'notas', label: 'Notas', required: false, aliases: ['nota', 'notas', 'observaciones', 'comments']},
+      {key: 'lugar', label: 'Lugar', required: true, aliases: ['lugar', 'lugar evento', 'ubicacion', 'ubicación', 'location']},
+      {key: 'encargado', label: 'Encargado', required: false, aliases: ['encargado', 'responsable', 'musico encargado', 'músico encargado']},
+      {key: 'pago', label: 'Pago', required: false, numeric: true, aliases: ['pago', 'pago evento', 'total pago', 'payment']},
+      {key: 'numMusicos', label: 'Número de músicos', required: false, numeric: true, aliases: ['musicos', 'músicos', 'numero musicos', 'número músicos', 'cantidad musicos', 'cantidad músicos']},
+      {key: 'transPago', label: 'Pago de transporte', required: false, numeric: true, aliases: ['transporte', 'pago transporte', 'trans pago', 'transport', 'transporte pago']},
+      {key: 'avisos', label: 'Avisos', required: false, aliases: ['aviso', 'avisos', 'alertas', 'warnings']}
+    ];
+
+    function parseCSVRows(csvText) {
+      const text = csvText.replace(/^\uFEFF/, '');
+      const rows = [];
+      let row = [];
+      let current = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === '"') {
+          if (inQuotes && text[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (char === ',' && !inQuotes) {
+          row.push(current.trim());
+          current = '';
+        } else if ((char === '\n' || char === '\r') && !inQuotes) {
+          row.push(current.trim());
+          current = '';
+          if (row.some(value => value !== '')) rows.push(row);
+          row = [];
+          if (char === '\r' && text[i + 1] === '\n') i++;
+        } else {
+          current += char;
+        }
+      }
+
+      if (inQuotes) throw new Error('CSV con comillas sin cerrar');
+      if (current.length || row.length) {
+        row.push(current.trim());
+        if (row.some(value => value !== '')) rows.push(row);
+      }
+      return rows;
+    }
+
+    function normalizeCSVHeader(value) {
+      return (value || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    }
+
+    function validateCSV(rows) {
+      const errors = [];
+      const warnings = [];
+      let validRows = 0;
+
+      if (!rows.length) {
+        return {
+          valid: false,
+          errors: ['El archivo CSV está vacío o no contiene encabezados.'],
+          warnings,
+          validRows,
+          totalRows: 0,
+          headerErrors: 1
+        };
+      }
+
+      const headers = rows[0];
+      if (headers.length !== CSV_COLUMNS.length) {
+        errors.push(`Se encontraron ${headers.length} columnas en el encabezado; se requieren exactamente ${CSV_COLUMNS.length}.`);
+      }
+
+      CSV_COLUMNS.forEach((column, index) => {
+        const header = headers[index] || '';
+        const normalizedHeader = normalizeCSVHeader(header);
+        const aliases = [column.label, ...column.aliases].map(normalizeCSVHeader);
+        if (!header) {
+          errors.push(`Columna ${index + 1} (${column.label}): encabezado vacío.`);
+        } else if (!aliases.includes(normalizedHeader)) {
+          warnings.push(`Columna ${index + 1}: encabezado "${header}" no coincide con "${CSV_COLUMNS[index].label}".`);
+        }
+      });
+
+      rows.slice(1).forEach((row, rowIndex) => {
+        const csvRowNumber = rowIndex + 2;
+        let rowValid = true;
+
+        if (row.length !== CSV_COLUMNS.length) {
+          errors.push(`Fila ${csvRowNumber}: tiene ${row.length} columnas; se requieren ${CSV_COLUMNS.length}.`);
+          rowValid = false;
+        }
+
+        CSV_COLUMNS.forEach((column, index) => {
+          const value = (row[index] || '').trim();
+          if (column.required && !value) {
+            errors.push(`Fila ${csvRowNumber}, ${column.label}: campo obligatorio vacío.`);
+            rowValid = false;
+          }
+          if (column.numeric && value) {
+            const cleanedValue = value.replace(/[$.\s]/g, '').replace(/,/g, '.');
+            if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(cleanedValue)) {
+              errors.push(`Fila ${csvRowNumber}, ${column.label}: "${value}" no es un número válido.`);
+              rowValid = false;
+            }
+          }
+        });
+
+        const fecha = (row[0] || '').trim();
+        const hora = (row[2] || '').trim();
+        if (fecha && !parseEventDateObject(fecha, hora)) {
+          errors.push(`Fila ${csvRowNumber}, Fecha/Hora: "${fecha} ${hora}" no tiene un formato reconocible.`);
+          rowValid = false;
+        } else if (hora && !/^(\d{1,2})(:?)(\d{2})?\s*(am|pm)?$/i.test(hora.trim())) {
+          errors.push(`Fila ${csvRowNumber}, Hora: "${hora}" no tiene un formato válido (ej.: 7:30 PM).`);
+          rowValid = false;
+        }
+
+        if (rowValid) validRows++;
+      });
+
+      return {
+        valid: errors.length === 0,
+        errors,
+        warnings,
+        validRows,
+        totalRows: Math.max(rows.length - 1, 0)
+      };
+    }
+
+    function parseCSV(csvText) {
+      const rows = parseCSVRows(csvText);
+      if (rows.length < 2) return [];
+      csvValidation = validateCSV(rows);
+
+      return rows.slice(1).map((row, rowIndex) => {
+        if (row.length < CSV_COLUMNS.length) {
+          console.warn(`Fila CSV incompleta (${rowIndex + 2}):`, row);
+          return null;
+        }
+
+        return {
+          fecha: (row[0] || '').trim(),
+          dia: (row[1] || '').trim(),
+          hora: (row[2] || '').trim(),
+          notas: (row[3] || '').trim(),
+          lugar: (row[4] || '').trim(),
+          encargado: (row[5] || '').trim(),
+          pago: sanitizeNumber(row[6]),
+          numMusicos: sanitizeNumber(row[7]),
+          transPago: sanitizeNumber(row[8]),
+          avisos: (row[9] || '').trim()
+        };
+      }).filter(e => e && e.fecha); // ✅ CORRECCIÓN: Filtrar también nulls
+    }
+
+    // ✅ Función auxiliar para sanitizar números:
+    function sanitizeNumber(value) {
+      const clean = (value || '').toString().trim();
+      if (!clean) return '0';
+
+      let normalized = clean.replace(/[$\s]/g, '');
+      if (normalized.includes(',')) {
+        normalized = normalized.replace(/\./g, '').replace(',', '.');
+      } else if ((normalized.match(/\./g) || []).length > 0) {
+        const dotParts = normalized.split('.');
+        if (dotParts.length === 2 && dotParts[1].length === 3) {
+          normalized = dotParts.join('');
+        }
+      }
+
+      const number = Number(normalized);
+      return Number.isFinite(number) ? number.toString() : '0';
+    }
+
+    // ========================================
+    // FECHAS CON CACHE
+    // ========================================
+    function parseEventDateObjectCached(fechaStr, horaStr, cacheKey) {
+      if (dateCache.has(cacheKey)) return dateCache.get(cacheKey);
+      const result = parseEventDateObject(fechaStr, horaStr);
+      dateCache.set(cacheKey, result);
+      return result;
+    }
+
+    function parseEventDateObject(fechaStr, horaStr) {
+      if (!fechaStr || !horaStr) return null;
+      const meses = {'enero': 0, 'febrero': 1, 'marzo': 2, 'abril': 3, 'mayo': 4, 'junio': 5, 'julio': 6, 'agosto': 7, 'septiembre': 8, 'octubre': 9, 'noviembre': 10, 'diciembre': 11};
+      const parts = fechaStr.toLowerCase().split(' ');
+      if (parts.length < 3) return null;
+      const dia = parseInt(parts[0]), mes = meses[parts[2]?.replace('de', '')];
+      const anio = parseInt(parts[4]) || SHEETS_CONFIG[currentMonth]?.year || 2026;
+      if (mes === undefined || isNaN(dia)) return null;
+
+      let hora = 0, minuto = 0;
+      const timeMatch = horaStr.match(/(\d{1,2}):?(\d{2})?\s*(am|pm)?/i);
+      if (timeMatch) {
+        hora = parseInt(timeMatch[1]); minuto = parseInt(timeMatch[2]) || 0;
+        const period = timeMatch[3]?.toLowerCase();
+        if (period === 'pm' && hora < 12) hora += 12;
+        if (period === 'am' && hora === 12) hora = 0;
+      }
+      return new Date(anio, mes, dia, hora, minuto);
+    }
+
+    // ========================================
+    // FILTROS Y UTILIDADES
+    // ========================================
+    function applyFilters() {
+      const term = document.getElementById('searchInput')?.value?.toLowerCase().trim() || '';
+      const config = SHEETS_CONFIG[currentMonth];
+      filteredEvents = allEvents.filter(event => {
+        const eventMes = parseEventMonth(event.fecha);
+        if (eventMes !== config.month) return false;
+        if (event._dateObj && event._dateObj.getFullYear() !== config.year) return false;
+        if (term) {
+          const searchStr = `${event.fecha} ${event.lugar} ${event.encargado} ${event.notas} ${event.avisos}`.toLowerCase();
+          return searchStr.includes(term);
+        }
+        return true;
+      });
+    }
+
+    function parseEventMonth(fechaStr) {
+      const meses = {'enero': 0, 'febrero': 1, 'marzo': 2, 'abril': 3, 'mayo': 4, 'junio': 5, 'julio': 6, 'agosto': 7, 'septiembre': 8, 'octubre': 9, 'noviembre': 10, 'diciembre': 11};
+      const parts = fechaStr?.toLowerCase().split(' ') || [];
+      return meses[parts[2]?.replace('de', '')] ?? -1;
+    }
+
+    function getMonthName(n) {return ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][n] || '';}
+    function getShortDayName(d) {return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()];}
+    function getShortMonthName(d) {return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()];}
+
+    function isPastMonth(key) {const c = SHEETS_CONFIG[key], n = new Date(); return c.year < n.getFullYear() || (c.year === n.getFullYear() && c.month < n.getMonth());}
+    function isCurrentMonth(key) {const c = SHEETS_CONFIG[key], n = new Date(); return c.year === n.getFullYear() && c.month === n.getMonth();}
+    function isFutureMonth(key) {const c = SHEETS_CONFIG[key], n = new Date(); return c.year > n.getFullYear() || (c.year === n.getFullYear() && c.month > n.getMonth());}
+
+    function getPersonBadgeClassCached(person) {
+      if (!person) return 'badge-default';
+      const key = person.toLowerCase().trim();
+      if (badgeCache.has(key)) return badgeCache.get(key);
+      const result = getPersonBadgeClass(key);
+      badgeCache.set(key, result);
+      return result;
+    }
+    function getPersonBadgeClass(p) {
+      const m = {'tatan': 'badge-tatan', 'cacho': 'badge-cacho', 'andrés': 'badge-andres', 'andres': 'badge-andres', 'alqui': 'badge-alqui', 'alquibar': 'badge-alqui', 'maria': 'badge-maria', 'maría': 'badge-maria', 'carlos': 'badge-carlos', 'luis': 'badge-luis', 'ana': 'badge-ana', 'pedro': 'badge-pedro', 'sofia': 'badge-sofia', 'sofía': 'badge-sofia', 'diego': 'badge-diego', 'laura': 'badge-laura', 'miguel': 'badge-miguel', 'carmen': 'badge-carmen', 'javier': 'badge-javier', 'valentina': 'badge-valentina', 'ricardo': 'badge-ricardo', 'gabriela': 'badge-gabriela', 'fernando': 'badge-fernando', 'patricia': 'badge-patricia'};
+      return m[p] || 'badge-default';
+    }
+    function getPersonIconCached(p) {
+      if (!p) return '👤';
+      const k = p.toLowerCase();
+      if (iconCache.has(k)) return iconCache.get(k);
+      const r = k.includes('tatan') ? '🎹' : k.includes('cacho') ? '🎺' : '👤';
+      iconCache.set(k, r);
+      return r;
+    }
+    function getPersonColor(p) {
+      if (!p) return PERSON_COLORS.default;
+      const k = p.toLowerCase().trim();
+      return PERSON_COLORS[k] || PERSON_COLORS.default;
+    }
+
+    // ========================================
+    // RENDERIZADO PRINCIPAL
+    // ========================================
+    function renderAll(loadTime) {
+      renderTabs();
+      renderUpcomingCards();
+      renderStats(loadTime);
+      renderTable();
+      renderDateRange();
+      renderCalendarLegend();
+      renderAvisoBanner();
+
+      if (document.getElementById('tab-calendario')?.classList.contains('active')) {
+        renderCalendario();
+      }
+    }
+
+    function renderDateRange() {
+      const c = SHEETS_CONFIG[currentMonth];
+      const f = new Date(c.year, c.month, 1), l = new Date(c.year, c.month + 1, 0);
+      const o = {day: 'numeric', month: 'long', year: 'numeric'};
+      document.getElementById('dateRange').textContent = `${f.toLocaleDateString('es-CO', o)} al ${l.toLocaleDateString('es-CO', o)}`;
+    }
+
+    function renderUpcomingCards() {
+      const container = document.getElementById('upcomingCards'), section = document.getElementById('upcomingSection');
+      const config = SHEETS_CONFIG[currentMonth], now = new Date();
+
+      if (!isCurrentMonth(currentMonth)) {
+        section.classList.add('hidden');
+        return;
+      }
+      section.classList.remove('hidden');
+
+      const future = allEvents.filter(e => !e._isPast && e._dateObj && e._dateObj.getMonth() === config.month && e._dateObj.getFullYear() === config.year).sort((a, b) => a._dateObj - b._dateObj);
+
+      // ✅ SI NO HAY EVENTOS FUTUROS: Mostrar estadísticas del mes
+      if (!future.length) {
+        renderMonthEndingStats(container, config);
+        return;
+      }
+
+      const byDate = {};
+      for (const e of future) {
+        const dk = `${e._dateObj.getFullYear()}-${String(e._dateObj.getMonth() + 1).padStart(2, '0')}-${String(e._dateObj.getDate()).padStart(2, '0')}`;
+        if (!byDate[dk]) byDate[dk] = {displayDate: e.fecha, events: [], dateObj: e._dateObj};
+        byDate[dk].events.push(e);
+      }
+      const dates = Object.keys(byDate).sort().slice(0, 3);
+      if (!dates.length) {
+        renderMonthEndingStats(container, config);
+        return;
+      }
+
+      let html = '';
+      dates.forEach(dk => {
+        const g = byDate[dk], isToday = g.dateObj.toDateString() === now.toDateString();
+        const dow = g.dateObj.getDay();
+        const cls = isToday ? 'today' : dow === 6 ? 'saturday' : dow === 5 ? 'friday' : '';
+        const dn = g.dateObj.toLocaleDateString('es-CO', {weekday: 'long'}), dd = g.dateObj.getDate(), mn = g.dateObj.toLocaleDateString('es-CO', {month: 'long'});
+        html += `<div class="upcoming-card ${cls}"><div class="upcoming-card-header"><span>📅 ${dn.charAt(0).toUpperCase() + dn.slice(1)} ${dd} de ${mn}</span><span>${g.events.length} evento${g.events.length > 1 ? 's' : ''}</span></div><div class="upcoming-card-body">` +
+          g.events.map(ev => {
+            const avisoBadge = ev._hasAviso ? `<span class="badge-aviso" title="${ev._safe.avisos}">⚠️ Aviso</span>` : '';
+            return `<div class="upcoming-event" data-event-id="${escapeHtml(ev.id)}" role="button" tabindex="0" style="cursor:pointer">` +
+              `<span class="upcoming-time">🕐 ${ev._safe.hora}</span>` +
+              `<span class="upcoming-place" title="${ev._safe.lugar}">${ev._safe.lugar || 'Sin lugar'}</span>` +
+              `<div class="upcoming-person" style="display:flex;gap:6px;align-items:center">` +
+              `<span class="badge-person ${ev._badgeClass}">${ev._personIcon} ${ev._safe.encargado || '-'}</span>` +
+              `${avisoBadge}` +
+              `</div>` +
+              `</div>`;
+          }).join('') +
+          `</div></div>`;
+      });
+      container.innerHTML = html;
+    }
+
+    // ✅ NUEVA FUNCIÓN: Mostrar estadísticas cuando el mes está finalizando
+    function renderMonthEndingStats(container, config) {
+      const past = allEvents.filter(e => e._isPast && e._dateObj && e._dateObj.getMonth() === config.month && e._dateObj.getFullYear() === config.year);
+
+      if (!past.length) {
+        container.innerHTML = '<div class="loading">No hay eventos este mes</div>';
+        return;
+      }
+
+      // Calcular métricas del mes
+      const totalGanancias = past.reduce((s, e) => s + (parseFloat(e.pago) || 0), 0);
+      const totalTransporte = past.reduce((s, e) => s + (parseFloat(e.transPago) || 0), 0);
+      const gananciaNeta = totalGanancias - totalTransporte;
+      const totalEventos = past.length;
+      const promedioMusicos = totalEventos ? (past.reduce((s, e) => s + (parseInt(e.numMusicos) || 0), 0) / totalEventos).toFixed(1) : 0;
+
+      // Contar por encargado
+      const porPersona = {};
+      past.forEach(e => {
+        const p = e.encargado || 'Sin asignar';
+        if (!porPersona[p]) porPersona[p] = {count: 0, pago: 0};
+        porPersona[p].count++;
+        porPersona[p].pago += parseFloat(e.pago) || 0;
+      });
+
+      const topEncargado = Object.entries(porPersona).sort((a, b) => b[1].pago - a[1].pago)[0];
+
+      // Calcular días con eventos
+      const diasConEventos = new Set(past.map(e => e._dateObj?.toDateString()).filter(Boolean)).size;
+
+      // Renderizar resumen del mes finalizado
+      let html = `
+    <div class="upcoming-card" style="border: 2px solid var(--success);">
+      <div class="upcoming-card-header" style="background: linear-gradient(135deg, var(--success) 0%, #1b5e20 100%);">
+        <span>🎉 Mes en Curso - Resumen Parcial</span>
+        <span>${totalEventos} evento${totalEventos > 1 ? 's' : ''} realizado${totalEventos > 1 ? 's' : ''}</span>
+      </div>
+      <div class="upcoming-card-body" style="padding: 16px;">
+
+        <!-- Métricas Principales -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 16px;">
+          <div style="background: var(--success-light); padding: 12px; border-radius: 8px; text-align: center; border-left: 3px solid var(--success);">
+            <div style="font-size: 1.3rem; font-weight: 700; color: var(--success);">${formatMoney(totalGanancias)}</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px;">💰 Ganancias</div>
+          </div>
+          <div style="background: var(--orange-light); padding: 12px; border-radius: 8px; text-align: center; border-left: 3px solid var(--orange);">
+            <div style="font-size: 1.3rem; font-weight: 700; color: var(--orange);">${formatMoney(totalTransporte)}</div>
+            <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 4px;">🚗 Transporte</div>
+          </div>
+        </div>
+        <!-- Información Adicional -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px;">
+          <div style="background: var(--bg-body); padding: 10px; border-radius: 6px; text-align: center;">
+            <div style="font-size: 1.1rem; font-weight: 700; color: var(--primary);">${diasConEventos}</div>
+            <div style="font-size: 0.7rem; color: var(--text-secondary);">📅 Días Activos</div>
+          </div>
+          ${topEncargado ? `
+          <div style="background: var(--bg-body); padding: 10px; border-radius: 6px; text-align: center;">
+            <div style="font-size: 0.9rem; font-weight: 700; color: var(--text-primary);">${topEncargado[0]}</div>
+            <div style="font-size: 0.7rem; color: var(--text-secondary);">🏆 Top Encargado</div>
+          </div>
+          ` : ''}
+        </div>
+        <!-- Botón para ver estadísticas completas -->
+        <div style="text-align: center; padding-top: 12px; border-top: 1px solid var(--border);">
+          <button onclick="switchTab('estadisticas')" style="background: var(--purple); color: white; border: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem; transition: var(--transition);">
+            📊 Ver Estadísticas Completas
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+      container.innerHTML = html;
+    }
+
+    function renderStats(loadTime) {
+      const past = filteredEvents.filter(e => e._isPast), fut = filteredEvents.filter(e => !e._isPast);
+      const total = past.reduce((s, e) => s + (parseFloat(e.pago) || 0), 0);
+      const eventosConAvisos = filteredEvents.filter(e => e._hasAviso).length;
+
+      document.getElementById('loadTime').textContent = `(${loadTime}s)`;
+      document.getElementById('statsIcons').innerHTML =
+        `<span><span class="icon">✅</span><div><div class="value">${past.length}</div><div class="label">Realizados</div></div></span>` +
+        `<span><span class="icon">⏳</span><div><div class="value">${fut.length}</div><div class="label">Pendientes</div></div></span>` +
+        `<span><span class="icon">💰</span><div><div class="value">${formatMoney(total)}</div><div class="label">Total pago por músico</div></div></span>`;
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('tableBody');
+      if (isPastMonth(currentMonth)) {
+        tbody.innerHTML = `<tr><td colspan="11" class="no-results">📜 Mes histórico. Ve a <strong>"Histórico"</strong>.</td></tr>`;
+        return;
+      }
+      const future = filteredEvents.filter(e => !e._isPast);
+      if (!future.length) {tbody.innerHTML = '<tr><td colspan="11" class="no-results">✨ No hay eventos futuros</td></tr>'; return;}
+      const sorted = [...future].sort((a, b) => a._dateObj - b._dateObj);
+      tbody.innerHTML = sorted.map(e => {
+        const avisoCell = e._hasAviso
+          ? `<td><span class="badge-aviso" title="${e._safe.avisos}">⚠️ ${e._safe.avisos.substring(0, 20)}${e.avisos.length > 20 ? '...' : ''}</span></td>`
+          : `<td>-</td>`;
+
+        return `<tr onclick="showModalEventById('${escapeHtml(e.id)}')" style="cursor:pointer">` +
+          `<td><span class="table-date">${formatDate(e._safe.fecha)}</span></td><td><span class="table-day">${e._safe.dia}</span></td><td>${e._safe.hora}</td>` +
+          `<td title="${e._safe.lugar}">${e._safe.lugar || '-'}</td><td><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e._safe.encargado || '-'}</span></td>` +
+          `<td title="${e._safe.notas}">${e._safe.notas || '-'}</td>` +
+          avisoCell +
+          `<td class="table-money">${formatMoney(e.transPago)}</td>` +
+          `<td class="table-money ${e._isPast ? 'paid' : ''}">${formatMoney(e.pago)}</td>` +
+          `<td><span class="badge-status ${e._isPast ? 'badge-confirmed' : 'badge-pending'}">${e._isPast ? '✓ CONFIRMADO' : '⏳ PENDIENTE'}</span></td>` +
+          `<td><span class="musicians-count">👥 ${e.numMusicos || '0'}</span></td></tr>`;
+      }).join('');
+    }
+
+    function renderMonthResume() {
+      const container = document.getElementById('monthResumeContainer'), c = SHEETS_CONFIG[currentMonth];
+      const past = filteredEvents.filter(e => e._isPast);
+      if (!past.length) {container.innerHTML = ''; return;}
+      const tTrans = past.reduce((s, e) => s + (parseFloat(e.transPago) || 0), 0), tGan = past.reduce((s, e) => s + (parseFloat(e.pago) || 0), 0);
+      const uniq = new Set(past.map(e => e.encargado).filter(Boolean)).size;
+      container.innerHTML = `<div class="month-resume"><div class="month-resume-header">📊 Resumen de ${getMonthName(c.month)} ${c.year}</div><div class="resume-cards">` +
+        `<div class="resume-card"><span class="resume-card-value">${past.length}</span><span class="resume-card-label">Serenatas Realizadas</span></div>` +
+        `<div class="resume-card"><span class="resume-card-value">${formatMoney(tTrans)}</span><span class="resume-card-label">Total Transporte</span></div>` +
+        `<div class="resume-card"><span class="resume-card-value">${formatMoney(tGan)}</span><span class="resume-card-label">Total pago por músico</span></div>` +
+        `<div class="resume-card"><span class="resume-card-value">${uniq}</span><span class="resume-card-label">Músicos Encargados</span></div></div></div>`;
+    }
+
+    function renderHistoricoCompleto() {
+      const container = document.getElementById('historicoView');
+      renderMonthResume();
+      const c = SHEETS_CONFIG[currentMonth];
+      const past = filteredEvents.filter(e => e._isPast);
+
+      if (!past.length) {
+        const searchTerm = document.getElementById('searchInput')?.value?.trim() || '';
+        container.innerHTML = searchTerm
+          ? `<div class="no-results">🔍 No hay coincidencias para "${escapeHtml(searchTerm)}"</div>`
+          : '<div class="no-results">📭 No hay eventos realizados</div>';
+        return;
+      }
+
+      const sorted = [...past].sort((a, b) => b._dateObj - a._dateObj);
+
+      // ✅ Renderizar como TABLA completa
+      let html = `
+    <div class="table-section">
+      <div class="table-header">
+        <h2>📋 Eventos Realizados - ${getMonthName(c.month)} ${c.year}</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="historico-table">
+          <thead>
+            <tr>
+              <th>FECHA</th>
+              <th>DÍA</th>
+              <th>HORA</th>
+              <th>LUGAR</th>
+              <th>ENCARGADO</th>
+              <th>NOTAS</th>
+              <th>🚨 AVISOS</th>
+              <th>TRANSP.</th>
+              <th>PAGO</th>
+              <th>ESTADO</th>
+              <th>👥 MÚSICOS</th>
+            </tr>
+          </thead>
+          <tbody>
+  `;
+
+      sorted.forEach(e => {
+        const avisoCell = e._hasAviso
+          ? `<td><span class="badge-aviso" title="${e._safe.avisos}">⚠️ ${e._safe.avisos.substring(0, 15)}${e.avisos.length > 15 ? '...' : ''}</span></td>`
+          : `<td>-</td>`;
+
+        html += `
+      <tr onclick="showModalEventById('${escapeHtml(e.id)}')" style="cursor:pointer">
+        <td><span class="table-date">${formatDate(e._safe.fecha)}</span></td>
+        <td><span class="table-day">${e._safe.dia}</span></td>
+        <td>${e._safe.hora}</td>
+        <td title="${e._safe.lugar}">${e._safe.lugar || '-'}</td>
+        <td><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e._safe.encargado || '-'}</span></td>
+        <td title="${e._safe.notas}" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e._safe.notas || '-'}</td>
+        ${avisoCell}
+        <td class="table-money">${formatMoney(e.transPago)}</td>
+        <td class="table-money paid">${formatMoney(e.pago)}</td>
+        <td><span class="badge-status badge-confirmed">✓ CONFIRMADO</span></td>
+        <td><span class="musicians-count">👥 ${e.numMusicos || '0'}</span></td>
+      </tr>
+    `;
+      });
+
+      html += `
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+      container.innerHTML = html;
+    }
+
+    function renderLista() {
+      const container = document.getElementById('listaView');
+      if (isPastMonth(currentMonth)) {
+        container.innerHTML = `<div class="historical-month-notice">📜 ${getMonthName(SHEETS_CONFIG[currentMonth].month)} ${SHEETS_CONFIG[currentMonth].year} es histórico</div><div class="no-results">Ve a <strong>"Histórico"</strong>.</div>`;
+        return;
+      }
+      const future = filteredEvents.filter(e => !e._isPast);
+      if (!future.length) {container.innerHTML = '<div class="no-results">No hay eventos futuros</div>'; return;}
+      const sorted = [...future].sort((a, b) => a._dateObj - b._dateObj);
+      const byDate = {};
+      for (const e of sorted) {
+        const dk = `${e._dateObj.getFullYear()}-${String(e._dateObj.getMonth() + 1).padStart(2, '0')}-${String(e._dateObj.getDate()).padStart(2, '0')}`;
+        if (!byDate[dk]) byDate[dk] = {displayDate: e.fecha, dayName: e.dia, events: [], dateObj: e._dateObj};
+        byDate[dk].events.push(e);
+      }
+      let html = '';
+      Object.keys(byDate).sort().forEach(dk => {
+        const g = byDate[dk];
+        const dayName = g.dayName || g.dateObj.toLocaleDateString('es-CO', {weekday: 'long'});
+        const dayNum = g.dateObj.getDate(), monthName = g.dateObj.toLocaleDateString('es-CO', {month: 'long'});
+        const eventCount = g.events.length;
+        html += `<div class="weekly-section"><div class="weekly-header"><span class="calendar-icon">📅</span>${dayName.charAt(0).toUpperCase() + dayName.slice(1)}, ${dayNum} de ${monthName} (${eventCount} evento${eventCount > 1 ? 's' : ''})</div>`;
+        g.events.forEach(e => {
+          const avisoBadge = e._hasAviso ? `<span class="badge-aviso" style="margin-left:auto" title="${escapeHtml(e.avisos)}">⚠️</span>` : '';
+          html += `<div class="event-row ${e._hasAviso ? 'has-aviso' : ''}" onclick="showModalEventById('${escapeHtml(e.id)}')">` +
+            `<div class="event-row-header"><div class="event-time"><span class="clock-icon">🕐</span>${e._safe.hora}</div><span class="badge-person ${e._badgeClass}">${e._personIcon} ${e._safe.encargado || '-'}</span>${avisoBadge}</div>` +
+            `<div class="event-row-body"><div class="event-detail"><span class="icon">📍</span><span title="${e._safe.lugar}">${e._safe.lugar || 'Sin lugar'}</span></div>` +
+            `<div class="event-detail money payment"><span class="icon">💰</span>Pago: ${formatMoney(e.pago)}</div>` +
+            `<div class="event-detail money transport"><span class="icon">🚗</span>Transporte: ${formatMoney(e.transPago)}</div></div></div>`;
+        });
+        html += `</div>`;
+      });
+      container.innerHTML = html;
+    }
+
+    function renderEstadisticas() {
+      const container = document.getElementById('estadisticasView');
+      const searchTerm = document.getElementById('searchInput')?.value?.trim() || '';
+      const events = filteredEvents;
+
+      if (!events.length) {
+        container.innerHTML = searchTerm
+          ? `<div class="no-results">🔍 No hay coincidencias para "${escapeHtml(searchTerm)}"</div>`
+          : '<div class="no-results">📭 No hay datos para mostrar estadísticas</div>';
+        return;
+      }
+
+      // --- FILTROS POR ESTADO ---
+      const past = events.filter(e => e._isPast);
+      const future = events.filter(e => !e._isPast);
+      const isFutureOnly = future.length > 0 && past.length === 0;
+
+      // --- MÉTRICAS PRINCIPALES ---
+      const totalGanancias = past.reduce((s, e) => s + (parseFloat(e.pago) || 0), 0);
+      const totalTransporte = past.reduce((s, e) => s + (parseFloat(e.transPago) || 0), 0);
+      const ingresoProyectado = future.reduce((s, e) => s + (parseFloat(e.pago) || 0), 0);
+      const transporteProyectado = future.reduce((s, e) => s + (parseFloat(e.transPago) || 0), 0);
+      const eventosPendientes = future.length;
+      const eventosRealizados = past.length;
+
+      // --- POR ENCARGADO (adaptativo) ---
+      const porPersona = {};
+      const eventosParaAnalisis = isFutureOnly ? future : past;
+      eventosParaAnalisis.forEach(e => {
+        const p = e.encargado || 'Sin asignar';
+        if (!porPersona[p]) porPersona[p] = {count: 0, pago: 0, transporte: 0};
+        porPersona[p].count++;
+        porPersona[p].pago += parseFloat(e.pago) || 0;
+        porPersona[p].transporte += parseFloat(e.transPago) || 0;
+      });
+
+      // --- POR DÍA DE SEMANA (adaptativo) ---
+      const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+      const porDia = new Array(7).fill(0);
+      eventosParaAnalisis.forEach(e => {if (e._dateObj) porDia[e._dateObj.getDay()]++;});
+      const maxDia = Math.max(...porDia, 1);
+
+      // --- KPIs ---
+      const totalEventos = events.length;
+      const conAvisos = events.filter(e => e._hasAviso).length;
+      const pctAvisos = totalEventos ? ((conAvisos / totalEventos) * 100).toFixed(1) : 0;
+      const pctCompletados = totalEventos ? ((past.length / totalEventos) * 100).toFixed(1) : 0;
+
+      // --- DISTRIBUCIÓN DE MÚSICOS ---
+      const musicosDist = {};
+      events.forEach(e => {
+        const num = parseInt(e.numMusicos) || 0;
+        musicosDist[num] = (musicosDist[num] || 0) + 1;
+      });
+
+      let musicosDistHTML = '';
+      const sortedMusicos = Object.keys(musicosDist).sort((a, b) => parseInt(a) - parseInt(b));
+      sortedMusicos.forEach(num => {
+        const count = musicosDist[num];
+        const pct = ((count / totalEventos) * 100).toFixed(1);
+        musicosDistHTML += `
+          <div style="margin-bottom:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; margin-bottom:2px;">
+              <span style="font-weight:600; color:var(--text-primary);">👥 ${num} Músicos</span>
+              <span style="color:var(--text-secondary); font-weight:600;">${pct}% (${count})</span>
+            </div>
+            <div style="background:var(--border); border-radius:4px; height:6px; overflow:hidden;">
+              <div style="background:var(--success); height:100%; width:${pct}%; transition:width 0.3s;"></div>
+            </div>
+          </div>
+        `;
+      });
+
+      // --- ETIQUETA ADAPTATIVA ---
+      const analisisLabel = isFutureOnly ? '🔮 Proyección por Encargado' : '👤 Por Encargado';
+      const analisisDiaLabel = isFutureOnly ? '📅 Eventos Proyectados por Día' : '📅 Eventos por Día';
+      const totalAnalisis = isFutureOnly ? ingresoProyectado : totalGanancias;
+
+      // --- RENDER ---
+      let html = '';
+
+      // 💰 BLOQUE SUPERIOR - Adaptativo
+      if (isFutureOnly) {
+        // 📅 SOLO MES FUTURO: Mostrar proyecciones
+        html += `
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:12px; margin-bottom:20px;">
+      <div class="resume-card" style="background:var(--primary); color:white;">
+        <span class="resume-card-value">${formatMoney(ingresoProyectado)}</span>
+        <span class="resume-card-label">💵 Ingreso Proyectado Por Musico</span>
+      </div>
+      <div class="resume-card" style="background:var(--orange); color:white;">
+        <span class="resume-card-value">${formatMoney(transporteProyectado)}</span>
+        <span class="resume-card-label">🚗 Transporte Proyectado</span>
+      </div>
+      <div class="resume-card" style="background:var(--purple); color:white;">
+        <span class="resume-card-value">${eventosPendientes}</span>
+        <span class="resume-card-label">📅 Eventos Programados</span>
+      </div>
+    </div>`;
+      } else {
+        // ✅ MES PASADO O MIXTO: Mostrar resultados reales + proyección
+        html += `
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:12px; margin-bottom:20px;">
+      <div class="resume-card" style="background:var(--success); color:white;">
+        <span class="resume-card-value">${formatMoney(totalGanancias)}</span>
+        <span class="resume-card-label">✅ Total pago por músico</span>
+      </div>
+      <div class="resume-card" style="background:var(--orange); color:white;">
+        <span class="resume-card-value">${formatMoney(totalTransporte)}</span>
+        <span class="resume-card-label">🚗 Transporte Gastado</span>
+      </div>
+      <div class="resume-card" style="background:var(--primary); color:white;">
+        <span class="resume-card-value">${formatMoney(ingresoProyectado)}</span>
+        <span class="resume-card-label">💵 Ingreso Proyectado</span>
+      </div>
+      <div class="resume-card" style="background:var(--purple); color:white;">
+        <span class="resume-card-value">${eventosPendientes}</span>
+        <span class="resume-card-label">📅 Eventos Pendientes</span>
+      </div>
+    </div>`;
+      }
+
+      // 📊 ANÁLISIS OPERATIVO
+      html += `
+  <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:20px;">
+
+    <!-- 👤 POR ENCARGADO -->
+    <div class="table-section" style="padding:14px;">
+      <h3 style="margin-bottom:12px; font-size:1rem; color:var(--text-primary);">${analisisLabel}</h3>
+      ${Object.keys(porPersona).length === 0 ? '<p style="color:var(--text-muted);font-size:0.85rem;text-align:center;">Sin datos</p>' :
+          Object.entries(porPersona).sort((a, b) => b[1].pago - a[1].pago).map(([p, d]) => {
+            const pct = totalAnalisis ? ((d.pago / totalAnalisis) * 100).toFixed(1) : 0;
+            return `<div style="margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:4px;">
+              <span style="font-weight:600;">${escapeHtml(p)}</span>
+              <span style="color:var(--text-secondary);">${d.count} evt. | ${formatMoney(d.pago)}</span>
+            </div>
+            <div style="background:var(--bg-body); border-radius:4px; height:8px; overflow:hidden;">
+              <div style="background:${getPersonColor(p)}; height:100%; width:${pct}%; transition:width 0.3s;"></div>
+            </div>
+          </div>`;
+          }).join('')}
+    </div>
+
+    <!-- 📅 POR DÍA DE SEMANA -->
+    <div class="table-section" style="padding:14px;">
+      <h3 style="margin-bottom:12px; font-size:1rem; color:var(--text-primary);">${analisisDiaLabel}</h3>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${diasSemana.map((d, i) => {
+            const w = maxDia ? (porDia[i] / maxDia) * 100 : 0;
+            return `<div style="display:flex; align-items:center; gap:8px;">
+              <span style="min-width:80px; font-size:0.85rem; color:var(--text-secondary);">${d}</span>
+              <div style="flex:1; background:var(--bg-body); border-radius:4px; height:10px; overflow:hidden;">
+                <div style="background:${porDia[i] === 0 ? 'transparent' : 'var(--primary)'}; height:100%; width:${w}%; transition:width 0.3s;"></div>
+              </div>
+              <span style="min-width:24px; text-align:right; font-size:0.8rem; font-weight:600;">${porDia[i]}</span>
+            </div>`;
+          }).join('')}
+      </div>
+    </div>
+  </div>
+
+  <!-- 📌 INDICADORES CLAVE Y DISTRIBUCIÓN -->
+  <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:20px;">
+
+    <!-- 📌 INDICADORES DEL MES -->
+    <div class="table-section" style="padding:14px;">
+      <h3 style="margin-bottom:12px; font-size:1rem; color:var(--text-primary);">📌 Indicadores del Mes</h3>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+
+        <!-- 🔊 Pago Mensual de Sonido -->
+        <div style="background:var(--bg-body); padding:10px; border-radius:8px; text-align:center;">
+          <div style="font-size:1.2rem; font-weight:700; color:var(--teal);">
+            ${formatMoney(eventosParaAnalisis.length * 20000)}
+          </div>
+          <div style="font-size:0.75rem; color:var(--text-secondary);">🔊 Sonido (${isFutureOnly ? 'Proy.' : 'Real'})</div>
+        </div>
+
+        <!-- 📅 Días con Eventos -->
+        <div style="background:var(--bg-body); padding:10px; border-radius:8px; text-align:center;">
+          <div style="font-size:1.2rem; font-weight:700; color:var(--primary);">
+            ${new Set(events.map(e => e._dateObj?.toDateString()).filter(Boolean)).size}
+          </div>
+          <div style="font-size:0.75rem; color:var(--text-secondary);">📅 Días Activos</div>
+        </div>
+
+        <!-- 🚨 Eventos con Avisos -->
+        <div style="background:var(--bg-body); padding:10px; border-radius:8px; text-align:center;">
+          <div style="font-size:1.2rem; font-weight:700; color:var(--warning);">${conAvisos}</div>
+          <div style="font-size:0.75rem; color:var(--text-secondary);">🚨 Con Avisos</div>
+        </div>
+
+        <!-- ✅ % Completados -->
+        <div style="background:var(--bg-body); padding:10px; border-radius:8px; text-align:center;">
+          <div style="font-size:1.2rem; font-weight:700; color:var(--success);">${pctCompletados}%</div>
+          <div style="font-size:0.75rem; color:var(--text-secondary);">✅ Completados</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- 👥 DISTRIBUCIÓN DE MÚSICOS -->
+    <div class="table-section" style="padding:14px;">
+      <h3 style="margin-bottom:12px; font-size:1rem; color:var(--text-primary);">👥 Distribución de Músicos</h3>
+      ${musicosDistHTML || '<div style="font-size:0.85rem; color:var(--text-secondary); text-align:center; padding:12px;">Sin datos de músicos</div>'}
+    </div>
+
+  </div>
+</div>
+`;
+
+      container.innerHTML = html;
+    }
+
+    // ========================================
+    // 🎨 CALENDARIO
+    // ========================================
+    function renderCalendarLegend() {
+      const container = document.getElementById('calendarLegend');
+      const personas = [...new Set(allEvents.map(e => e.encargado?.toLowerCase().trim()).filter(Boolean))];
+      if (personas.length === 0) {
+        container.innerHTML = '<span class="legend-item"><span class="legend-dot" style="background:var(--primary)"></span>Sin eventos</span>';
+        return;
+      }
+      container.innerHTML = personas.map(p => {
+        const color = PERSON_COLORS[p] || PERSON_COLORS.default;
+        const name = p.charAt(0).toUpperCase() + p.slice(1);
+        return `<span class="legend-item"><span class="legend-dot" style="background:${color}"></span>${escapeHtml(name)}</span>`;
+      }).join('');
+    }
+
+    function renderCalendario() {
+      const grid = document.getElementById('calendarGrid');
+      const empty = document.getElementById('calendarEmpty');
+      const config = SHEETS_CONFIG[currentMonth];
+      const calendarTitle = document.querySelector('.calendar-title');
+      if (calendarTitle) calendarTitle.textContent = `📅 Calendario - ${config.label}`;
+
+      const events = filteredEvents.filter(e =>
+        e._dateObj &&
+        e._dateObj.getMonth() === config.month &&
+        e._dateObj.getFullYear() === config.year
+      );
+
+      if (events.length === 0) {
+        grid.style.display = 'none';
+        empty.style.display = 'block';
+        return;
+      }
+      grid.style.display = 'grid';
+      empty.style.display = 'none';
+
+      const eventsByDay = {};
+      events.forEach(e => {
+        const day = e._dateObj.getDate();
+        if (!eventsByDay[day]) eventsByDay[day] = [];
+        eventsByDay[day].push(e);
+      });
+
+      const daysInMonth = new Date(config.year, config.month + 1, 0).getDate();
+      const firstDay = new Date(config.year, config.month, 1).getDay();
+      const today = new Date();
+      const isCurrentMonthView = isCurrentMonth(currentMonth);
+
+      const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+      let html = '';
+      dayNames.forEach(name => {html += `<div class="calendar-weekday">${name}</div>`;});
+
+      for (let i = 0; i < firstDay; i++) {html += `<div class="calendar-day empty"></div>`;}
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dayEvents = eventsByDay[day] || [];
+        const eventDate = new Date(config.year, config.month, day);
+        const isToday = isCurrentMonthView && eventDate.toDateString() === today.toDateString();
+        const isPast = eventDate < today && !isToday;
+        const hasEvents = dayEvents.length > 0;
+
+        const eventDots = hasEvents ? dayEvents.slice(0, 4).map(e => {
+          const hasAvisoClass = e._hasAviso ? 'has-aviso' : '';
+          return `<span class="event-dot ${hasAvisoClass}" style="background:${e._personColor}" title="${e._safe.encargado}: ${e._safe.hora} - ${e._safe.lugar}${e._hasAviso ? ' ⚠️ ' + e._safe.avisos : ''}"></span>`;
+        }).join('') : '';
+
+        const moreBadge = dayEvents.length > 4 ? `<span class="event-count-badge">+${dayEvents.length - 4}</span>` : '';
+
+        // 🆕 CAMBIO: Ahora abre un modal en lugar del dayPanel
+        html += `
+          <div class="calendar-day ${isToday ? 'today' : ''} ${isPast ? 'past' : ''} ${hasEvents ? 'has-events' : ''}"
+               data-day="${day}"
+               onclick="${hasEvents ? `showModalDayEvents(${day})` : ''}"
+               tabindex="${hasEvents ? 0 : -1}"
+               ${hasEvents ? 'role="button"' : ''}>
+            <span class="calendar-day-number">${day}</span>
+            ${moreBadge}
+            <div class="day-events-indicator">${eventDots}</div>
+          </div>
+        `;
+      }
+
+      grid.innerHTML = html;
+
+      // Renderizar resumen de ganancias semanales debajo del calendario
+      renderWeeklyEarningsSummary(config, events);
+    }
+
+
+    // 🆕 NUEVA FUNCIÓN: Mostrar modal con todos los eventos de un día
+    window.showModalDayEvents = function (day) {
+      const config = SHEETS_CONFIG[currentMonth];
+
+      const dayEvents = filteredEvents.filter(e =>
+        e._dateObj &&
+        e._dateObj.getDate() === day &&
+        e._dateObj.getMonth() === config.month &&
+        e._dateObj.getFullYear() === config.year
+      ).sort((a, b) => a._dateObj - b._dateObj);
+
+      if (dayEvents.length === 0) return;
+
+      const modal = document.getElementById('eventModal');
+      const modalBody = document.getElementById('modalBody');
+      const modalHeader = modal.querySelector('.modal-header h3');
+
+      // Cambiar el título del modal
+      const dateObj = new Date(config.year, config.month, day);
+      const dayName = dateObj.toLocaleDateString('es-CO', {weekday: 'long'});
+      const monthName = dateObj.toLocaleDateString('es-CO', {month: 'long'});
+
+      modalHeader.innerHTML = `📅 ${dayName.charAt(0).toUpperCase() + dayName.slice(1)} ${day} de ${monthName}`;
+
+      // Calcular totales del día
+      const totalPago = dayEvents.reduce((sum, e) => sum + (parseFloat(e.pago) || 0), 0);
+      const totalTransporte = dayEvents.reduce((sum, e) => sum + (parseFloat(e.transPago) || 0), 0);
+      const totalMusicos = dayEvents.reduce((sum, e) => sum + (parseInt(e.numMusicos) || 0), 0);
+
+      let html = `
+        <div style="background: var(--primary-light); border-left: 4px solid var(--primary); padding: 14px 16px; border-radius: var(--radius-sm); margin-bottom: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div>
+              <div style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600; margin-bottom: 4px;">RESUMEN DEL DÍA</div>
+              <div style="font-size: 1.1rem; font-weight: 700; color: var(--text-primary);">
+                ${dayEvents.length} evento${dayEvents.length > 1 ? 's' : ''} programado${dayEvents.length > 1 ? 's' : ''}
+              </div>
+            </div>
+            <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+              <div style="text-align: center;">
+                <div style="font-size: 0.75rem; color: var(--text-secondary);">💰 Total pago por músico</div>
+                <div style="font-size: 1rem; font-weight: 700; color: var(--success);">${formatMoney(totalPago)}</div>
+              </div>
+              <div style="text-align: center;">
+                <div style="font-size: 0.75rem; color: var(--text-secondary);">🚗 Transporte</div>
+                <div style="font-size: 1rem; font-weight: 700; color: var(--orange);">${formatMoney(totalTransporte)}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+      `;
+
+      dayEvents.forEach(event => {
+        const badgeClass = getPersonBadgeClassCached(event.encargado);
+        const personColor = event._personColor;
+        const avisoBadge = event._hasAviso ? `<span class="badge-aviso" title="${escapeHtml(event.avisos)}">⚠️ Aviso</span>` : '';
+
+        html += `
+          <div style="background: white; border: 1px solid var(--border); border-left: 4px solid ${personColor}; border-radius: var(--radius-sm); padding: 14px; cursor: pointer; transition: var(--transition);"
+               onclick="showModalEventById('${escapeHtml(event.id)}')"
+               onmouseover="this.style.transform='translateX(4px)'; this.style.boxShadow='var(--shadow-hover)';"
+               onmouseout="this.style.transform=''; this.style.boxShadow='';">
+
+            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 10px; flex: 1;">
+                <span style="font-size: 1.3rem; font-weight: 700; color: var(--text-primary); min-width: 60px;">🕐 ${event._safe.hora}</span>
+                <span class="badge-person ${badgeClass}" style="font-size: 0.8rem;">
+                  ${event._personIcon} ${event._safe.encargado || '-'}
+                </span>
+                ${avisoBadge}
+              </div>
+              <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">
+                ${event._isPast ? '✅ Realizado' : '⏳ Pendiente'}
+              </span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.85rem;">
+              <div style="display: flex; align-items: center; gap: 6px; color: var(--text-secondary);">
+                <span>📍</span>
+                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(event.lugar)}">
+                  ${event._safe.lugar || 'Sin lugar'}
+                </span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; color: var(--success); font-weight: 600;">
+                <span>💰</span>
+                <span>${formatMoney(event.pago)}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; color: var(--orange); font-weight: 600;">
+                <span>🚗</span>
+                <span>${formatMoney(event.transPago)}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; color: var(--text-secondary);">
+                <span>👥</span>
+                <span>${event.numMusicos || '0'} músicos</span>
+              </div>
+            </div>
+
+            ${event._safe.notas ? `
+              <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-light); font-size: 0.8rem; color: var(--text-secondary);">
+                <strong>Notas:</strong> ${event._safe.notas}
+              </div>
+            ` : ''}
+
+            <div style="margin-top: 10px; text-align: right;">
+              <span style="font-size: 0.75rem; color: var(--primary); font-weight: 600;">
+                Ver detalles completos →
+              </span>
+            </div>
+          </div>
+        `;
+      });
+
+      html += `</div>`;
+
+      modalBody.innerHTML = html;
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+    };
+
+    // 🆕 NUEVA FUNCIÓN: Resumen de ganancias semanales para el calendario
+    function renderWeeklyEarningsSummary(config, events) {
+      // Crear o actualizar el contenedor de ganancias semanales
+      let weeklySummaryContainer = document.getElementById('weeklyEarningsSummary');
+      if (!weeklySummaryContainer) {
+        weeklySummaryContainer = document.createElement('div');
+        weeklySummaryContainer.id = 'weeklyEarningsSummary';
+        weeklySummaryContainer.style.marginTop = '20px';
+        document.querySelector('.calendar-container').appendChild(weeklySummaryContainer);
+      }
+
+      // Filtrar solo eventos pasados (realizados)
+      const pastEvents = events.filter(e => e._isPast);
+
+      if (pastEvents.length === 0) {
+        weeklySummaryContainer.innerHTML = '';
+        return;
+      }
+
+      // Calcular ganancias por semana
+      const gananciasPorSemana = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+      const eventosPorSemana = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+
+      pastEvents.forEach(e => {
+        if (e._dateObj) {
+          const dayOfMonth = e._dateObj.getDate();
+          const weekNum = Math.ceil(dayOfMonth / 7);
+          gananciasPorSemana[weekNum] += (parseFloat(e.pago) || 0);
+          eventosPorSemana[weekNum] += 1;
+        }
+      });
+
+      const totalGananciasSemanal = Object.values(gananciasPorSemana).reduce((a, b) => a + b, 0);
+
+      // Renderizar el resumen
+      let html = `
+        <div class="table-section" style="padding:16px; border-left: 4px solid var(--success);">
+          <h3 style="margin-bottom:16px; font-size:1.05rem; color:var(--text-primary); display:flex; align-items:center; gap:8px; flex-wrap: wrap;">
+            ✅ Ganancias por Semana (Solo Eventos Realizados)
+            <span style="font-size:0.85rem; font-weight:600; color:var(--success); background:var(--success-light); padding:4px 10px; border-radius:12px; border: 1px solid var(--success);">
+              Total Cobrado: ${formatMoney(totalGananciasSemanal)}
+            </span>
+          </h3>
+          <div style="display:flex; flex-direction:column; gap:14px;">
+      `;
+
+      [1, 2, 3, 4, 5].forEach(w => {
+        const monto = gananciasPorSemana[w];
+        const cantidadEvt = eventosPorSemana[w];
+        const pct = totalGananciasSemanal > 0 ? (monto / totalGananciasSemanal) * 100 : 0;
+        const diasRango = w === 1 ? '1-7' : w === 2 ? '8-14' : w === 3 ? '15-21' : w === 4 ? '22-28' : '29-31';
+        const barColor = monto > 0 ? 'linear-gradient(90deg, var(--success) 0%, #2e7d32 100%)' : 'var(--border)';
+
+        html += `
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div style="min-width:110px; display:flex; flex-direction:column;">
+              <span style="font-size:0.95rem; color:var(--text-primary); font-weight:700;">Semana ${w}</span>
+              <span style="font-size:0.75rem; color:var(--text-muted);">Días ${diasRango}</span>
+            </div>
+
+            <div style="flex:1; background:var(--bg-body); border-radius:8px; height:18px; overflow:hidden; position:relative; border: 1px solid var(--border-light);">
+              <div style="background:${barColor}; height:100%; width:${pct}%; transition:width 0.5s ease-out; border-radius:8px; display:flex; align-items:center; justify-content:flex-end; padding-right:8px;">
+                ${pct > 15 ? `<span style="font-size:0.75rem; color:white; font-weight:700; text-shadow: 0 1px 2px rgba(0,0,0,0.3);">${pct.toFixed(0)}%</span>` : ''}
+              </div>
+            </div>
+
+            <div style="min-width:130px; text-align:right; display:flex; flex-direction:column; align-items:flex-end;">
+              <span style="font-size:1.05rem; font-weight:800; color:${monto > 0 ? 'var(--success)' : 'var(--text-muted)'};">
+                ${monto > 0 ? formatMoney(monto) : '$0'}
+              </span>
+              <span style="font-size:0.75rem; color:var(--text-secondary); font-weight:600;">
+                ${cantidadEvt} evento${cantidadEvt !== 1 ? 's' : ''} realizado${cantidadEvt !== 1 ? 's' : ''}
+              </span>
+            </div>
+          </div>
+        `;
+      });
+
+      html += `
+          </div>
+        </div>
+      `;
+
+      weeklySummaryContainer.innerHTML = html;
+    }
+
+    window.showDayPanel = function (day) {
+      const config = SHEETS_CONFIG[currentMonth];
+      const events = filteredEvents.filter(e =>
+        e._dateObj &&
+        e._dateObj.getDate() === day &&
+        e._dateObj.getMonth() === config.month &&
+        e._dateObj.getFullYear() === config.year
+      ).sort((a, b) => a._dateObj - b._dateObj);
+
+      const panel = document.getElementById('dayPanel');
+      const list = document.getElementById('dayEventsList');
+      const title = document.getElementById('dayPanelTitle');
+
+      title.textContent = `📅 ${day} de ${getMonthName(config.month)}`;
+
+      if (!events.length) {
+        list.innerHTML = '<p class="no-results" style="padding:12px;text-align:center">Sin eventos</p>';
+      } else {
+        list.innerHTML = events.map(e => {
+          const badgeClass = getPersonBadgeClassCached(e.encargado);
+          const personColor = e._personColor;
+          const borderClass = e.encargado?.toLowerCase().includes('tatan') ? 'tatan' :
+            e.encargado?.toLowerCase().includes('cacho') ? 'cacho' :
+              e.encargado?.toLowerCase().includes('andres') ? 'andres' :
+                e.encargado?.toLowerCase().includes('alqui') ? 'alqui' :
+                  e.encargado?.toLowerCase().includes('ricardo') ? 'ricardo' : 'default';
+          const avisoClass = e._hasAviso ? 'has-aviso' : '';
+          const avisoBadge = e._hasAviso ? `<span class="badge-aviso" style="margin-left:auto;font-size:0.65rem" title="${escapeHtml(e.avisos)}">⚠️</span>` : '';
+
+          return `
+            <div class="day-event-item ${borderClass} ${avisoClass}" onclick="showModalEventById('${escapeHtml(e.id)}');closeDayPanel();" role="button" tabindex="0">
+              <span class="day-event-time">🕐 ${e._safe.hora}</span>
+              <span class="day-event-place" title="${e._safe.lugar}">${e._safe.lugar || 'Sin lugar'}</span>
+              <span class="day-event-badge" style="background:${personColor}">${e._safe.encargado || '-'}</span>
+              ${avisoBadge}
+            </div>
+          `;
+        }).join('');
+      }
+
+      panel.classList.add('active');
+      panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    };
+
+    function closeDayPanel() {
+      document.getElementById('dayPanel').classList.remove('active');
+    }
+
+    function renderAgenda() {
+      document.getElementById('agendaView').innerHTML = '<div class="loading">Vista de agenda en desarrollo...</div>';
+    }
+
+    function renderTabs() {
+      const nav = document.getElementById('tabsNav');
+      if (isPastMonth(currentMonth)) {
+        nav.innerHTML = `<button class="tab-btn primary active" onclick="switchTab('historico')">📜 Histórico</button>
+                      <button class="tab-btn" onclick="switchTab('calendario')">📅 Calendario</button>
+                      <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>`;
+      } else if (isFutureMonth(currentMonth)) {
+        // ✅ AHORA INCLUYE ESTADÍSTICAS
+        nav.innerHTML = `<button class="tab-btn primary active" onclick="switchTab('tabla')">📊 Tabla</button>
+                 <button class="tab-btn" onclick="switchTab('lista')">📝 Lista</button>
+                 <button class="tab-btn" onclick="switchTab('calendario')">📅 Calendario</button>
+                 <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>`;
+
+      } else {
+        nav.innerHTML = `<button class="tab-btn primary active" onclick="switchTab('tabla')">📊 Tabla</button>
+                 <button class="tab-btn" onclick="switchTab('lista')">📝 Lista</button>
+                 <button class="tab-btn" onclick="switchTab('calendario')">📅 Calendario</button>
+                 <button class="tab-btn" onclick="switchTab('estadisticas')">📈 Estadísticas</button>
+                 <button class="tab-btn" onclick="switchTab('historico')">📜 Histórico</button>`;
+      }
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        if (b.getAttribute('onclick')?.includes(`'${tabName}'`)) b.classList.add('active');
+      });
+      const tabElement = document.getElementById(`tab-${tabName}`);
+      if (!tabElement) {
+        switchTab('tabla');
+        return;
+      }
+      tabElement.classList.add('active');
+
+      const map = {
+        tabla: renderTable,
+        lista: renderLista,
+        calendario: renderCalendario,
+        estadisticas: renderEstadisticas,
+        historico: renderHistoricoCompleto
+      };
+
+      if (map[tabName]) {
+        requestAnimationFrame(map[tabName]);
+      }
+    }
+
+    function switchToDefaultTab(key) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      const tab = isPastMonth(key) ? 'historico' : 'tabla';
+      document.getElementById(`tab-${tab}`).classList.add('active');
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        if (b.getAttribute('onclick')?.includes(`'${tab}'`)) b.classList.add('active');
+      });
+      requestAnimationFrame(tab === 'historico' ? renderHistoricoCompleto : renderTable);
+    }
+
+    // ========================================
+    // EVENT LISTENERS
+    // ========================================
+    function setupEventListeners() {
+      document.getElementById('searchInput')?.addEventListener('input', (e) => {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(() => {
+          applyFilters();
+          requestAnimationFrame(() => {
+            renderStats(((performance.now() - loadStartTime) / 1000).toFixed(2));
+            const activeTab = document.querySelector('.tab-content.active')?.id;
+            const renderers = {
+              'tab-tabla': renderTable,
+              'tab-lista': renderLista,
+              'tab-calendario': renderCalendario,
+              'tab-estadisticas': renderEstadisticas,
+              'tab-historico': renderHistoricoCompleto
+            };
+            renderers[activeTab]?.();
+          });
+        }, 300);
+      });
+
+      const upcomingCards = document.getElementById('upcomingCards');
+      upcomingCards?.addEventListener('click', (event) => {
+        const eventElement = event.target.closest('[data-event-id]');
+        if (eventElement && upcomingCards.contains(eventElement)) {
+            showModalEventById(eventElement.dataset.eventId);
+        }
+      });
+      upcomingCards?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const eventElement = event.target.closest('[data-event-id]');
+        if (eventElement && upcomingCards.contains(eventElement)) {
+          event.preventDefault();
+          showModalEventById(eventElement.dataset.eventId);
+        }
+      });
+
+      const modal = document.getElementById('eventModal'), closeBtn = document.getElementById('modalClose');
+      closeBtn?.addEventListener('click', closeModal);
+      modal?.addEventListener('click', (e) => {if (e.target === modal) closeModal();});
+      document.getElementById('loginButton')?.addEventListener('click', showLoginForm);
+      document.getElementById('logoutButton')?.addEventListener('click', logout);
+      document.getElementById('addEventButton')?.addEventListener('click', () => openEventForm());
+      document.getElementById('modalBody')?.addEventListener('submit', (event) => {
+        if (event.target.id === 'loginForm') {
+          event.preventDefault();
+          login(event.target);
+        } else if (event.target.id === 'eventForm') {
+          event.preventDefault();
+          saveEvent(event.target);
+        }
+      });
+      document.getElementById('modalBody')?.addEventListener('click', (event) => {
+        const action = event.target.closest('[data-action]')?.dataset.action;
+        if (action === 'edit-event') openEventForm(allEvents.find(item => item.id === activeEventId));
+        if (action === 'delete-event') deleteEvent(activeEventId);
+      });
+      document.addEventListener('keydown', (e) => {if (e.key === 'Escape') closeModal();});
+      modal?.addEventListener('touchmove', (e) => {
+        if (e.target.closest('.modal-body')) e.stopPropagation();
+        else e.preventDefault();
+      }, {passive: false});
+
+      document.getElementById('closeDayPanel')?.addEventListener('click', closeDayPanel);
+      document.getElementById('dayPanel')?.addEventListener('click', (e) => {
+        if (e.target.id === 'dayPanel') closeDayPanel();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.getElementById('dayPanel')?.classList.contains('active')) {
+          closeDayPanel();
+        }
+      });
+    }
+
+    function closeModal() {
+      document.getElementById('eventModal')?.classList.remove('active');
+      document.body.style.overflow = '';
+      activeEventId = null;
+    }
+
+    function openModal(title) {
+      const modal = document.getElementById('eventModal'), modalBody = document.getElementById('modalBody');
+      modal.querySelector('.modal-header h3').textContent = title;
+      modal.querySelector('.modal-content').classList.toggle('form-modal', title !== '📅 Detalles del Evento');
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+      requestAnimationFrame(() => modal.querySelector('.modal-body')?.focus());
+      return modalBody;
+    }
+
+    function showLoginForm() {
+      if (!supabaseClient) {
+        showBackendStatus('Configura primero las credenciales públicas de Supabase.', 'warning');
+        return;
+      }
+      const body = openModal('Iniciar sesión');
+      body.innerHTML = `
+        <form id="loginForm" class="event-form">
+          <p class="form-help">Usa la cuenta autorizada en Supabase para administrar la agenda.</p>
+          <label class="form-field">
+            <span>Correo electrónico</span>
+            <input name="email" type="email" autocomplete="username" required>
+          </label>
+          <label class="form-field">
+            <span>Contraseña</span>
+            <input name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <div class="form-error" id="formError" role="alert"></div>
+          <div class="form-actions">
+            <button type="button" class="modal-btn-secondary" onclick="closeModal()">Cancelar</button>
+            <button type="submit" class="modal-btn-primary">Iniciar sesión</button>
+          </div>
+        </form>
+      `;
+      body.querySelector('input')?.focus();
+    }
+
+    async function login(form) {
+      const errorBox = form.querySelector('#formError');
+      const submit = form.querySelector('[type="submit"]');
+      submit.disabled = true;
+      errorBox.textContent = '';
+      try {
+        const {data, error} = await supabaseClient.auth.signInWithPassword({
+          email: form.elements.email.value.trim(),
+          password: form.elements.password.value
+        });
+        if (error) throw error;
+        currentUser = data.user;
+        updateAuthControls();
+        closeModal();
+        await loadMonthData(currentMonth);
+      } catch (error) {
+        console.error('Error iniciando sesión:', error);
+        errorBox.textContent = `No fue posible iniciar sesión: ${error.message}`;
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    async function logout() {
+      if (!supabaseClient) return;
+      try {
+        const {error} = await supabaseClient.auth.signOut();
+        if (error) throw error;
+        currentUser = null;
+        updateAuthControls();
+        closeModal();
+      } catch (error) {
+        console.error('Error cerrando sesión:', error);
+        showBackendStatus(`No fue posible cerrar sesión: ${error.message}`, 'error');
+      }
+    }
+
+    function openEventForm(event = null) {
+      if (!currentUser) {
+        showLoginForm();
+        return;
+      }
+
+      activeEventId = event?.id || null;
+      const config = SHEETS_CONFIG[currentMonth];
+      const minDate = monthDateString(config.year, config.month, 1);
+      const maxDate = monthDateString(config.year, config.month + 1, 0);
+      const today = monthDateString(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+      const defaultDate = today >= minDate && today <= maxDate ? today : minDate;
+      const body = openModal(event ? 'Editar evento' : 'Agregar evento');
+      body.innerHTML = `
+        <form id="eventForm" class="event-form">
+          <div class="form-grid">
+            <label class="form-field">
+              <span>Fecha *</span>
+              <input name="fecha" type="date" min="${minDate}" max="${maxDate}" value="${event?._dateObj ? monthDateString(event._dateObj.getFullYear(), event._dateObj.getMonth(), event._dateObj.getDate()) : defaultDate}" required>
+            </label>
+            <label class="form-field">
+              <span>Hora *</span>
+              <input name="hora" type="time" value="${escapeHtml(event?._timeValue || timeToInput(event?.hora) || '19:00')}" required>
+            </label>
+            <label class="form-field">
+              <span>Lugar *</span>
+              <input name="lugar" type="text" maxlength="180" value="${escapeHtml(event?.lugar || '')}" required>
+            </label>
+            <label class="form-field">
+              <span>Encargado</span>
+              <input name="encargado" type="text" maxlength="100" value="${escapeHtml(event?.encargado || '')}">
+            </label>
+            <label class="form-field">
+              <span>Pago (COP)</span>
+              <input name="pago" type="number" min="0" step="0.01" value="${escapeHtml(event?.pago ?? '0')}">
+            </label>
+            <label class="form-field">
+              <span>Número de músicos</span>
+              <input name="numMusicos" type="number" min="0" step="1" value="${escapeHtml(event?.numMusicos ?? '0')}">
+            </label>
+            <label class="form-field">
+              <span>Transporte (COP)</span>
+              <input name="transPago" type="number" min="0" step="0.01" value="${escapeHtml(event?.transPago ?? '0')}">
+            </label>
+            <label class="form-field form-field-wide">
+              <span>Notas</span>
+              <textarea name="notas" maxlength="1000" rows="2">${escapeHtml(event?.notas || '')}</textarea>
+            </label>
+            <label class="form-field form-field-wide">
+              <span>Avisos</span>
+              <textarea name="avisos" maxlength="1000" rows="2">${escapeHtml(event?.avisos || '')}</textarea>
+            </label>
+          </div>
+          <div class="form-error" id="formError" role="alert"></div>
+          <div class="form-actions">
+            <button type="button" class="modal-btn-secondary" onclick="closeModal()">Cancelar</button>
+            <button type="submit" class="modal-btn-primary">${event ? 'Guardar cambios' : 'Crear evento'}</button>
+          </div>
+        </form>
+      `;
+      body.querySelector('input')?.focus();
+    }
+
+    function timeToInput(value) {
+      const match = String(value || '').match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!match) return '';
+      let hour = Number(match[1]);
+      if (match[3]?.toUpperCase() === 'PM' && hour < 12) hour += 12;
+      if (match[3]?.toUpperCase() === 'AM' && hour === 12) hour = 0;
+      return `${String(hour).padStart(2, '0')}:${match[2]}`;
+    }
+
+    function eventFormToDatabase(form) {
+      const dateValue = form.elements.fecha.value;
+      const date = new Date(`${dateValue}T12:00:00`);
+      return {
+        fecha: dateValue,
+        dia: date.toLocaleDateString('es-CO', {weekday: 'long'}),
+        hora: form.elements.hora.value,
+        lugar: form.elements.lugar.value.trim(),
+        encargado: form.elements.encargado.value.trim(),
+        notas: form.elements.notas.value.trim(),
+        avisos: form.elements.avisos.value.trim(),
+        pago: Number(form.elements.pago.value || 0),
+        num_musicos: Number(form.elements.numMusicos.value || 0),
+        trans_pago: Number(form.elements.transPago.value || 0)
+      };
+    }
+
+    async function saveEvent(form) {
+      if (!currentUser || !supabaseClient) return;
+      const errorBox = form.querySelector('#formError');
+      const submit = form.querySelector('[type="submit"]');
+      if (!form.reportValidity()) return;
+
+      const payload = eventFormToDatabase(form);
+      submit.disabled = true;
+      errorBox.textContent = '';
+      try {
+        const result = activeEventId
+          ? await supabaseClient.from('events').update(payload).eq('id', activeEventId).select('id').single()
+          : await supabaseClient.from('events').insert(payload).select('id').single();
+        if (result.error) throw result.error;
+        closeModal();
+        await loadMonthData(currentMonth);
+      } catch (error) {
+        console.error('Error guardando evento:', error);
+        errorBox.textContent = `No fue posible guardar el evento: ${error.message}`;
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    async function deleteEvent(id) {
+      if (!currentUser || !supabaseClient || !id) return;
+      if (!window.confirm('¿Eliminar este evento? Esta acción no se puede deshacer.')) return;
+
+      try {
+        const {error} = await supabaseClient.from('events').delete().eq('id', id).select('id').single();
+        if (error) throw error;
+        closeModal();
+        await loadMonthData(currentMonth);
+      } catch (error) {
+        console.error('Error eliminando evento:', error);
+        showBackendStatus(`No fue posible eliminar el evento: ${error.message}`, 'error');
+      }
+    }
+
+    // ========================================
+    // MODAL DETALLES
+    // ========================================
+    window.showModalEvent = function (fecha, hora) {
+      const event = allEvents.find(item => item.fecha === fecha && item.hora === hora);
+      if (event) renderEventDetails(event);
+    };
+
+    window.showModalEventById = function (id) {
+      const event = allEvents.find(item => item.id === id);
+      if (event) renderEventDetails(event);
+    };
+
+    function renderEventDetails(event) {
+      activeEventId = event.id;
+      const d = event._dateObj;
+      const dn = d.toLocaleDateString('es-CO', {weekday: 'long'});
+      const fd = d.toLocaleDateString('es-CO', {day: 'numeric', month: 'long', year: 'numeric'});
+
+      const avisoSection = event._hasAviso ? `
+        <div class="modal-aviso-section">
+          <div class="modal-aviso-icon">⚠️</div>
+          <div class="modal-aviso-content">
+            <div class="modal-aviso-title">🚨 AVISO IMPORTANTE</div>
+            <div class="modal-aviso-text">${escapeHtml(event.avisos)}</div>
+          </div>
+        </div>
+      ` : '';
+
+      const modalBody = openModal('📅 Detalles del Evento');
+      modalBody.innerHTML =
+        `<div class="modal-date-section"><div class="modal-date-main"><span style="background:#d32f2f;color:white;padding:2px 10px;border-radius:6px;font-size:0.85rem;font-weight:700;">${d.getDate()}</span> ${dn.charAt(0).toUpperCase() + dn.slice(1)}, ${fd}</div><div class="modal-date-time"><span>🕐</span><span>${event._safe.hora}</span></div></div>` +
+        avisoSection +
+        `<div class="modal-row"><div class="modal-icon">📍</div><div class="modal-content-wrapper"><div class="modal-label">LUGAR</div><div class="modal-value">${event._safe.lugar || 'Sin lugar'}</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">🎹</div><div class="modal-content-wrapper"><div class="modal-label">ENCARGADO</div><div class="modal-value">${event._safe.encargado || '-'} <span class="modal-badge modal-badge-purple">🎹 ${event._safe.encargado || '-'}</span></div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">👥</div><div class="modal-content-wrapper"><div class="modal-label">MÚSICOS</div><div class="modal-value">${event.numMusicos || '0'} integrantes</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">📝</div><div class="modal-content-wrapper"><div class="modal-label">NOTAS</div><div class="modal-value">${event._safe.notas || 'Sin notas'}</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">🚗</div><div class="modal-content-wrapper"><div class="modal-label">TRANSPORTE</div><div class="modal-value money-transport">${formatMoney(event.transPago)}</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">💰</div><div class="modal-content-wrapper"><div class="modal-label">PAGO EVENTO</div><div class="modal-value money-event">${formatMoney(event.pago)}</div></div></div>` +
+        `<div class="modal-row"><div class="modal-icon">✅</div><div class="modal-content-wrapper"><div class="modal-label">ESTADO</div><div class="modal-value"><span class="modal-badge modal-badge-green">${event._isPast ? 'CONFIRMADO' : 'PENDIENTE'}</span></div></div></div>` +
+        `<div class="form-actions event-detail-actions">${currentUser ? `<button type="button" class="modal-btn-secondary" data-action="delete-event">Eliminar</button><button type="button" class="modal-btn-primary" data-action="edit-event">Editar</button>` : ''}<button type="button" class="modal-btn-close" onclick="closeModal()">Cerrar</button></div>`;
+    }
+
+    // ========================================
+    // 🚨 BANNER DE AVISOS ANDANTES
+    // ========================================
+    function renderAvisoBanner() {
+      const banner = document.getElementById('avisoBanner');
+      const track = document.getElementById('avisoTrack');
+      const dotsContainer = document.getElementById('avisoDots');
+
+      if (localStorage.getItem('avisoBannerClosed') === 'true') {
+        banner.style.display = 'none';
+        return;
+      }
+
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const avisosActivos = allEvents.filter(e =>
+        e._hasAviso &&
+        e._dateObj &&
+        e._dateObj >= todayStart
+      ).sort((a, b) => a._dateObj - b._dateObj);
+
+      if (avisosActivos.length === 0) {
+        banner.style.display = 'none';
+        return;
+      }
+
+      avisoSlides = avisosActivos;
+      currentAvisoIndex = 0;
+
+      track.innerHTML = avisoSlides.map((aviso, index) => {
+        const dateObj = aviso._dateObj;
+        const dateStr = dateObj.toLocaleDateString('es-CO', {day: 'numeric', month: 'short'});
+        const timeStr = aviso.hora;
+        const avisoText = aviso.avisos.length > 100 ? aviso.avisos.substring(0, 100) + '...' : aviso.avisos;
+
+        return `
+          <div class="aviso-banner-slide" data-index="${index}" onclick="showAvisoDetalle(${index})" title="Ver detalle completo">
+            <span class="aviso-banner-date">📅 ${dateStr} ${timeStr}</span>
+            <span class="aviso-banner-text">${escapeHtml(avisoText)}</span>
+          </div>
+        `;
+      }).join('');
+
+      dotsContainer.innerHTML = avisoSlides.map((_, index) =>
+        `<span class="aviso-banner-dot ${index === 0 ? 'active' : ''}" onclick="goToAviso(${index})" title="Aviso ${index + 1}"></span>`
+      ).join('');
+
+      updateAvisoTrack();
+      startAvisoCarousel();
+
+      banner.style.display = 'flex';
+      banner.classList.add('pulsing');
+    }
+
+    function startAvisoCarousel() {
+      if (avisoInterval) clearInterval(avisoInterval);
+      avisoInterval = setInterval(() => {
+        currentAvisoIndex = (currentAvisoIndex + 1) % avisoSlides.length;
+        updateAvisoTrack();
+        updateAvisoDots();
+      }, AVISO_ROTATION_TIME);
+    }
+
+    function updateAvisoTrack() {
+      const track = document.getElementById('avisoTrack');
+      track.style.transform = `translateX(-${currentAvisoIndex * 100}%)`;
+    }
+
+    function updateAvisoDots() {
+      const dots = document.querySelectorAll('.aviso-banner-dot');
+      dots.forEach((dot, index) => {
+        dot.classList.toggle('active', index === currentAvisoIndex);
+      });
+    }
+
+    window.goToAviso = function (index) {
+      currentAvisoIndex = index;
+      updateAvisoTrack();
+      updateAvisoDots();
+      startAvisoCarousel();
+    };
+
+    window.showAvisoDetalle = function (index) {
+      const aviso = avisoSlides[index];
+      if (aviso) {
+        switchTab('tabla');
+        setTimeout(() => {
+          showModalEventById(aviso.id);
+        }, 300);
+      }
+    };
+
+    function closeAvisoBanner() {
+      const banner = document.getElementById('avisoBanner');
+      banner.style.display = 'none';
+      if (avisoInterval) {
+        clearInterval(avisoInterval);
+        avisoInterval = null;
+      }
+      localStorage.setItem('avisoBannerClosed', 'true');
+    }
+
+    // ========================================
+    // UTILIDADES
+    // ========================================
+    function formatDate(s) {return s ? s.charAt(0).toUpperCase() + s.slice(1) : '-';}
+
+    function formatMoney(amount) {
+      if (!amount || isNaN(parseFloat(amount))) return '$0';
+      const n = parseFloat(amount);
+      if (moneyFormatCache.has(n)) return moneyFormatCache.get(n);
+      const f = new Intl.NumberFormat('es-CO', {style: 'currency', currency: 'COP', minimumFractionDigits: 0}).format(n);
+      moneyFormatCache.set(n, f);
+      return f;
+    }
+
+    function escapeHtml(t) {
+      if (!t) return '';
+      const d = document.createElement('div');
+      d.textContent = t;
+      return d.innerHTML.replace(/'/g, "&#39;").replace(/"/g, "&quot;");
+    }
+
+    // ========================================
+    // DETECCIÓN AUTOMÁTICA DE MES
+    // ========================================
+    function getCurrentColombiaMonth() {
+      const now = new Date();
+      const colombiaTimeStr = now.toLocaleString('en-US', {
+        timeZone: 'America/Bogota',
+        year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: 'numeric', minute: 'numeric', second: 'numeric'
+      });
+      const colombiaTime = new Date(colombiaTimeStr);
+      const monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+      const currentMonthNum = colombiaTime.getMonth();
+      const currentYear = colombiaTime.getFullYear();
+      const monthKey = `${monthNames[currentMonthNum]}-${currentYear}`.toLowerCase();
+
+      if (SHEETS_CONFIG[monthKey]) {
+        console.log(`✅ Mes detectado: ${monthKey.toUpperCase()}`);
+        return monthKey;
+      }
+      const availableMonths = Object.keys(SHEETS_CONFIG);
+      return availableMonths.length > 0 ? availableMonths[0] : 'abril-2026';
+    }
